@@ -1,15 +1,16 @@
 found_at,status,score,company,title,location,region,pay,rounds,contact_email,account,source,url
+2026-11-30T12:53:51.387426+05:30,scored,35,Rise Data Labs,Computer Vision Annotation Expert,Remote (Remote),remote,not listed,not listed,,,himalayas,https://himalayas.app/companies/rise-data-labs/jobs/computer-vision-annotation-expert?utm_source=api
 2026-11-30T12:09:03.482152+05:30,manual,100,Lyzr,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,student,cold,https://lyzr.ai
 2026-11-30T12:09:03.482139+05:30,manual,100,CynLr,Data Science / ML Intern (enquiry),India,india,not listed,not listed,talent@cynlr.com,student,cold,https://cynlr.com
 2026-11-30T12:09:03.482126+05:30,manual,100,Observe.AI,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,student,cold,https://observe.ai
 2026-11-30T12:09:03.482113+05:30,manual,100,Tookitaki,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,student,cold,https://tookitaki.com
-2026-11-30T12:09:03.482101+05:30,ready,100,Locus,Data Science / ML Intern (enquiry),India,india,not listed,not listed,careers@locus.sh,gmail2,cold,https://locus.sh
-2026-11-30T12:09:03.482088+05:30,ready,100,Dhruva Space,Data Science / ML Intern (enquiry),India,india,not listed,not listed,careers@dhruvaspace.com,gmail1,cold,https://dhruvaspace.com
+2026-11-30T12:09:03.482101+05:30,queued,100,Locus,Data Science / ML Intern (enquiry),India,india,not listed,not listed,careers@locus.sh,gmail2,cold,https://locus.sh
+2026-11-30T12:09:03.482088+05:30,manual,100,Dhruva Space,Data Science / ML Intern (enquiry),India,india,not listed,not listed,careers@dhruvaspace.com,gmail1,cold,https://dhruvaspace.com
 2026-11-30T12:09:03.482075+05:30,queued,98,Skyroot,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://skyroot.in
 2026-11-30T12:09:03.482062+05:30,manual,100,Neysa,Data Science / ML Intern (enquiry),India,india,not listed,not listed,hello@neysa.ai,gmail2,cold,https://neysa.ai
 2026-11-30T12:09:03.482049+05:30,queued,98,Ultrahuman,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://ultrahuman.com
 2026-11-30T12:09:03.482037+05:30,manual,100,Murf,Data Science / ML Intern (enquiry),India,india,not listed,not listed,enterprise@murf.ai,gmail1,cold,https://murf.ai
-2026-11-30T12:09:03.482024+05:30,ready,100,Entropik,Data Science / ML Intern (enquiry),India,india,not listed,not listed,marketing@entropik.io,gmail1,cold,https://entropik.io
+2026-11-30T12:09:03.482024+05:30,queued,100,Entropik,Data Science / ML Intern (enquiry),India,india,not listed,not listed,marketing@entropik.io,gmail1,cold,https://entropik.io
 2026-11-30T12:09:03.482011+05:30,queued,100,CoRover,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://corover.ai
 2026-11-30T12:09:03.481998+05:30,queued,100,Avaamo,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://avaamo.com
 2026-11-30T12:09:03.481985+05:30,queued,100,Pixis,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://pixis.ai

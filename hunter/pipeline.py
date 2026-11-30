@@ -12,6 +12,7 @@ from .sources import adzuna, alerts, boards, remote
 
 SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "60"))
 PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "15"))
+COLD_PACKS_PER_RUN = 5
 RUN_DEADLINE = time.time() + 25 * 60  # score() and build_packs() start no new job after this
 
 
@@ -176,15 +177,22 @@ def write_pack_files(j, p, acc, pdf_rel):
 
 
 def build_packs(con):
-    rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC LIMIT ?",
-                       (PACKS_PER_RUN,)).fetchall()
+    rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC").fetchall()
+    tried = cold = 0
     for row in rows:
-        if _past_deadline("pack building"):
+        if tried >= PACKS_PER_RUN or _past_deadline("pack building"):
             break
         j = dict(row)
+        if j["track"] == "cold":
+            if cold >= COLD_PACKS_PER_RUN:
+                continue  # at most 5 new cold packs per run; the rest wait in 'queued'
+            cold += 1
+        tried += 1
         try:
             if not j["contact_email"] or not contacts.deliverable(j["contact_email"]):
                 j["contact_email"] = "" if fake_mode() else contacts.find(j)
+            if j["track"] == "cold":
+                log.info("cold contact %s (%s) -> %s", j["company"], j["domain"], j["contact_email"] or "none found")
             if fake_mode() and not j["contact_email"] and j["source"] != "alert":
                 j["contact_email"] = "careers@example.com"
             acc = _assign_account(con, j["score"])

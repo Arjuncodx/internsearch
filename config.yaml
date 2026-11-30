@@ -5,7 +5,7 @@
 # dry_run = build everything (resumes, emails, packs, report) but NEVER send anything.
 # preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
 # live    = real sending. Also needs the secret HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
-mode: dry_run
+mode: preview
 preview_per_day: 5
 
 timezone: Asia/Kolkata

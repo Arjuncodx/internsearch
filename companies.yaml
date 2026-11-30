@@ -27,3 +27,48 @@ ashby:
 # their website and sends a short internship enquiry. Add domains here.
 cold:
   # - {name: "Example Analytics", domain: "example.com"}
+  - {name: "Sarvam AI", domain: "sarvam.ai", location: "India"}
+  - {name: "Haptik", domain: "haptik.ai", location: "India"}
+  - {name: "Uniphore", domain: "uniphore.com", location: "India"}
+  - {name: "Yellow.ai", domain: "yellow.ai", location: "India"}
+  - {name: "Gupshup", domain: "gupshup.io", location: "India"}
+  - {name: "Qure.ai", domain: "qure.ai", location: "India"}
+  - {name: "SigTuple", domain: "sigtuple.com", location: "India"}
+  - {name: "Niramai", domain: "niramai.com", location: "India"}
+  - {name: "Pixxel", domain: "pixxel.space", location: "India"}
+  - {name: "SatSure", domain: "satsure.co", location: "India"}
+  - {name: "GalaxEye", domain: "galaxeye.space", location: "India"}
+  - {name: "Detect Technologies", domain: "detecttechnologies.com", location: "India"}
+  - {name: "Vue.ai", domain: "vue.ai", location: "India"}
+  - {name: "Gan.ai", domain: "gan.ai", location: "India"}
+  - {name: "Arya.ai", domain: "arya.ai", location: "India"}
+  - {name: "Ati Motors", domain: "atimotors.com", location: "India"}
+  - {name: "Facilio", domain: "facilio.com", location: "India"}
+  - {name: "Agnikul", domain: "agnikul.in", location: "India"}
+  - {name: "Kissflow", domain: "kissflow.com", location: "India"}
+  - {name: "Chargebee", domain: "chargebee.com", location: "India"}
+  - {name: "Wadhwani AI", domain: "wadhwaniai.org", location: "India"}
+  - {name: "Fractal", domain: "fractal.ai", location: "India"}
+  - {name: "Tiger Analytics", domain: "tigeranalytics.com", location: "India"}
+  - {name: "MathCo", domain: "themathcompany.com", location: "India"}
+  - {name: "Quantiphi", domain: "quantiphi.com", location: "India"}
+  - {name: "Gramener", domain: "gramener.com", location: "India"}
+  - {name: "LatentView", domain: "latentview.com", location: "India"}
+  - {name: "Zeotap", domain: "zeotap.com", location: "India"}
+  - {name: "Signzy", domain: "signzy.com", location: "India"}
+  - {name: "Perfios", domain: "perfios.com", location: "India"}
+  - {name: "Setu", domain: "setu.co", location: "India"}
+  - {name: "Pixis", domain: "pixis.ai", location: "India"}
+  - {name: "Avaamo", domain: "avaamo.com", location: "India"}
+  - {name: "CoRover", domain: "corover.ai", location: "India"}
+  - {name: "Entropik", domain: "entropik.io", location: "India"}
+  - {name: "Murf", domain: "murf.ai", location: "India"}
+  - {name: "Ultrahuman", domain: "ultrahuman.com", location: "India"}
+  - {name: "Neysa", domain: "neysa.ai", location: "India"}
+  - {name: "Skyroot", domain: "skyroot.in", location: "India"}
+  - {name: "Dhruva Space", domain: "dhruvaspace.com", location: "India"}
+  - {name: "Locus", domain: "locus.sh", location: "India"}
+  - {name: "Tookitaki", domain: "tookitaki.com", location: "India"}
+  - {name: "Observe.AI", domain: "observe.ai", location: "India"}
+  - {name: "CynLr", domain: "cynlr.com", location: "India"}
+  - {name: "Lyzr", domain: "lyzr.ai", location: "India"}

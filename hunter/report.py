@@ -134,7 +134,8 @@ def digest(con, mode):
     if radar:
         L += ["", "## Skill-gap radar", "What matched jobs keep asking for that your profile doesn't show. Learn the top ones.", ""]
         L += [f"- **{k}** - {v} jobs" for k, v in radar]
-    src = con.execute("SELECT source, COUNT(*) n, SUM(score>=70) good FROM jobs GROUP BY source ORDER BY good DESC").fetchall()
+    src = con.execute("""SELECT source, COUNT(*) n, SUM(score>=70 AND status NOT IN ('rejected','expired')) good
+                         FROM jobs GROUP BY source ORDER BY good DESC""").fetchall()
     L += ["", "## Sources", "", "| Source | Jobs seen | Strong matches |", "|---|---|---|"]
     L += [f"| {s['source']} | {s['n']} | {s['good'] or 0} |" for s in src]
     (ROOT / "DIGEST.md").write_text("\n".join(L), encoding="utf-8")

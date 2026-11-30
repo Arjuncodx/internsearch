@@ -1,0 +1,57 @@
+{
+ "subject": "Data Science & AI/ML Engineer Internship Application - Pragadeeswaran",
+ "email": "Hi Hiring Team,\n\nI submit my candidate profile for the Data Science & AI/ML Engineer Internship at Voicera.io. Your team needs strong computer vision and dataset annotation capabilities. In my GEO-CASCADIA project, I built and deployed an end-to-end vision cascade using YOLOv8s, cleaned dataset duplicate leakage, and reached a 0.625 weighted F1 score on 150 held-out photos. The repo is hosted at https://github.com/coderpragadeeswaran/geo-cascadia.\n\nMy resume is attached. Could we schedule a short call this week to discuss how I can assist your engineering team?\n\nThanks,\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "As an M.Sc. Data Science student at TCE, I bring practical experience in computer vision, deep learning, and dataset quality management. I built and deployed an end-to-end vision system using YOLOv8 and PyTorch, fixing train/val duplicate data leakage to achieve 0.625 weighted F1 on 150 test images. Additionally, I trained Transformer models at Zoho and built RAG data pipelines at Techknowledgey. I am ready to contribute immediately to Voicera's AI models and dataset annotation workflows.",
+ "angle": "Strong background in deep learning and computer vision pipelines, with proven experience fixing dataset leakage and building production-grade vision systems.",
+ "bullets": {
+  "geo1": "Built an end-to-end system turning Google Street View imagery into a geolocated inventory of buildings, streetlights and poles for city corporations.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); pre-labelled training dataset with Gemini and eliminated duplicate leakage; achieved 0.625 weighted F1 on 150 held-out photos.",
+  "geo3": "Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Developed a RAG-based document pipeline to clean dataset quality by comparing extracted text and images against original sources and flagging mismatches.",
+  "zoho1": "Trained and evaluated a Transformer-based Named Entity Recognition (NER) model, handling end-to-end data preprocessing and architecture study."
+ },
+ "bullet_order": [
+  "geo2",
+  "geo1",
+  "zoho1",
+  "tk1",
+  "geo3",
+  "geo4"
+ ],
+ "skill_rows": [
+  "cv",
+  "ml",
+  "llm",
+  "backend",
+  "data"
+ ],
+ "interview": [
+  {
+   "q": "How do you handle dataset quality and annotation issues when building ML models?",
+   "a": "In GEO-CASCADIA, I rebuilt training data using Gemini pre-labelling and identified train/val duplicate leakage that was artificially inflating early performance scores. Resolving this led to a reliable 0.625 weighted F1 score on 150 held-out photos."
+  },
+  {
+   "q": "What experience do you have with deep learning frameworks like PyTorch?",
+   "a": "I studied Transformer architectures in-depth at Zoho Corporation to build, train, and evaluate a Transformer-based Named Entity Recognition (NER) model. I regularly use PyTorch and Scikit-learn for vision and deep learning workloads."
+  },
+  {
+   "q": "Have you built and deployed end-to-end computer vision pipelines?",
+   "a": "Yes, I designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM) and deployed it on AWS GPU EC2 with FastAPI, React, and PostGIS for role-based workflows and geospatial triangulation."
+  },
+  {
+   "q": "How do you ensure high data quality in processing pipelines?",
+   "a": "During my internship at Techknowledgey, I developed a RAG-based document-processing pipeline that extracted text and images from books, comparing outputs against source files to flag mismatches and maintain retrieval data quality."
+  },
+  {
+   "q": "Can you describe your experience with multimodal models or vision-language integration?",
+   "a": "In GEO-CASCADIA, I integrated Amazon Nova Lite VLM alongside YOLOv8s object detection and PaddleOCR to process visual inputs and extract structural inventory insights end-to-end."
+  }
+ ],
+ "gaps": [
+  "TensorFlow",
+  "Audio/Voice analytics",
+  "RNN architectures"
+ ],
+ "problems": []
+}

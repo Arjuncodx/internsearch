@@ -12,7 +12,8 @@ BANNED = ["hope this email finds you", "hope this finds you", "i am writing to",
           "revolutionize", "game-changer", "testament", "in today's", "fast-paced world", "i am confident that",
           "kindly", "do the needful", "—",  # em dash
           "extensively", "strongly", "hands-on experience", "i am applying", "would welcome", "best regards",
-          "reaching out", "inquire", "i focus on", "real-world", "current projects", "i would appreciate", "opportunities"]
+          "reaching out", "inquire", "i focus on", "real-world", "current projects", "i would appreciate", "opportunities",
+          "running live", "live on", "in production"]
 CLOSING_ASKS = ["Happy to share more or do a short call.", "Would you be open to a quick chat?"]
 OPT_OUT = "If you're not the right person for this, just let me know."
 ALLOW = {"hi", "hello", "dear", "thanks", "thank", "regards", "best", "i", "i'm", "i've", "tce", "m.sc", "msc",
@@ -166,6 +167,39 @@ def _in_progress_problems(text, allowed):
     return probs
 
 
+# GEO-CASCADIA is finished: never "live", "running", "currently deployed" or "in production". Past tense only:
+# "deployed on AWS GPU EC2". Checked on every sentence except the one about an in-progress project
+# (Insightwell's own bullet talks about a "live dashboard").
+LIVE_CLAIM = re.compile(r"\b(live|running|currently deployed|in production)\b", re.I)
+PAST_JOBS = {e["company"].split()[0]: e for e in MASTER["experience"]}  # Zoho, Techknowledgey
+# job titles where the past jobs (NER model, RAG pipeline) are relevant
+PAST_JOB_WORDS = (r"\b(llms?|rag|nlp|natural language|language models?|generative ai|gen ?ai|genai|gpt|chatbots?"
+                  r"|conversational ai|data analy\w*|analytics|analyst)\b")
+
+
+def past_jobs_ok(job):
+    """Mention Zoho / Techknowledgey only when the job title is NLP/LLM/RAG/data analytics related."""
+    return bool(re.search(PAST_JOB_WORDS, (job.get("title") or "").lower()))
+
+
+def _live_problems(text):
+    probs = []
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if any(NAME[p["id"]].lower() in sent.lower() for p in IN_PROGRESS):
+            continue
+        m = LIVE_CLAIM.search(sent)
+        if m:
+            probs.append(f"says '{m.group(0)}' ({NAME[LEAD]} is finished; say 'deployed on AWS GPU EC2')")
+    return probs
+
+
+def _past_job_problems(text, past_ok):
+    if past_ok:
+        return []
+    low = (text or "").lower()
+    return [f"mentions {n} (past jobs only for NLP/LLM/RAG/data analytics roles)" for n in PAST_JOBS if n.lower() in low]
+
+
 def _in_progress_rule(allowed):
     names = [NAME[p["id"]] for p in IN_PROGRESS]
     if not allowed:
@@ -179,10 +213,15 @@ def _in_progress_rule(allowed):
     return rule
 
 
-def build(job, kind="posting", feedback="", allowed=None):
+def build(job, kind="posting", feedback="", allowed=None, past_ok=None):
     bullets = _bullet_index()
     bl = "\n".join(f"{k}: {v}" for k, v in bullets.items())
     allowed = allowed_in_progress(job) if allowed is None else allowed
+    past_ok = past_jobs_ok(job) if past_ok is None else past_ok
+    past_rule = ("For past jobs use the exact verbs from the bullets ('worked on' for Techknowledgey, 'built a ... model' for "
+                 "Zoho). Never pluralise.\n   A sentence about Techknowledgey or Zoho may only name tools/techniques written "
+                 "in that job's own bullet." if past_ok else
+                 "Do NOT mention the past jobs (Zoho, Techknowledgey) at all; they are not relevant to this role.")
     status = "\n".join(f"- {NAME[p['id']]}: " + ("IN PROGRESS (not finished)" if p.get("status") == "in_progress" else "FINISHED")
                        for p in MASTER["projects"])
     ask = ("this posted role" if kind == "posting"
@@ -215,16 +254,17 @@ Return JSON with exactly these keys:
    job and the ONE matching proof from the candidate (with a number). The lead proof is ALWAYS {NAME[LEAD]} (finished):
    prefer "built and deployed an end-to-end system" or "2.52 m median error on 240 buildings". Use the 0.625 F1 only if the
    job is specifically about object detection accuracy. Mention the {NAME[LEAD]} repo link {MASTER['portfolio_link']} once.
+   {NAME[LEAD]} is a finished project: describe its deployment only in the past tense, as "deployed on AWS GPU EC2".
+   Never say it is "live", "running", "currently deployed" or "in production".
    {_in_progress_rule(allowed)}
-   For past jobs use the exact verbs from the bullets ('worked on' for Techknowledgey, 'built a ... model' for Zoho). Never pluralise.
-   A sentence about Techknowledgey or Zoho may only name tools/techniques written in that job's own bullet.
+   {past_rule}
    Say the resume is attached. End with exactly one of these asks: "{CLOSING_ASKS[0]}" or "{CLOSING_ASKS[1]}"
    Sign off exactly "Thanks,\\nPragadeeswaran".
    Last line: "{OPT_OUT}"
    No buzzwords, no em dashes, no 'I hope this finds you well', no 'passionate', no flattery of the company.
    Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards",
    "reaching out", "inquire", "I focus on", "real-world", "current projects", "I would appreciate", "opportunities".
-"cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules (same lead proof, same in-progress rule),
+"cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules (same lead proof, same in-progress and past-job rules),
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names)
 {('PREVIOUS ATTEMPT WAS REJECTED FOR: ' + feedback) if feedback else ''}"""
@@ -235,16 +275,17 @@ def make(job, kind="posting"):
     """Build a pack and run guards (one retry). Returns pack dict with 'problems' list."""
     jd = " ".join(str(job.get(k) or "") for k in ("company", "title", "location", "domain", "contact_email", "description"))
     allowed = allowed_in_progress(job)
+    past_ok = past_jobs_ok(job)
     feedback = ""
     for attempt in range(2):
-        res = build(job, kind, feedback, allowed)
+        res = build(job, kind, feedback, allowed, past_ok)
         problems = []
         email = (res.get("email_body") or "").strip()
         cover = (res.get("cover_note") or "").strip()
         problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140) + _experience_problems(email)
-                     + _in_progress_problems(email, allowed)]
+                     + _in_progress_problems(email, allowed) + _live_problems(email) + _past_job_problems(email, past_ok)]
         problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110) + _experience_problems(cover)
-                     + _in_progress_problems(cover, allowed)]
+                     + _in_progress_problems(cover, allowed) + _live_problems(cover) + _past_job_problems(cover, past_ok)]
         if not email:
             problems.append("email: empty")
         elif NAME[LEAD].lower() not in email.lower():

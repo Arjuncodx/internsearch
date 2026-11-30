@@ -22,7 +22,7 @@ _bad = {"free": set(), "paid": set()}  # per key: models that failed (503/429/40
 _announced = set()        # (model, kind) and key names already logged
 _fails_in_row = 0         # consecutive calls that failed on every model tried
 _TIMEOUT = 45
-_EXCLUDE = ("image", "tts", "audio", "live", "embedding")
+_EXCLUDE = ("image", "tts", "audio", "live", "embedding", "omni")  # gemini-omni-*: no free quota
 _MODELS_PER_CALL = 3
 
 
@@ -39,7 +39,7 @@ class _KeyExhausted(Exception):
 
 
 class _QualityUnavailable(Exception):
-    """Every quality model tried returned 503/5xx, timed out or was 404: fall back to the flash-lite models."""
+    """Every quality model tried failed with a mix of 503/5xx, timeout, 404 and quota-429: fall back to flash-lite."""
 
 
 def use_db(con):
@@ -242,7 +242,8 @@ def _ask(prompt, temperature, kind):
                 continue
             _fails_in_row = 0
             return res
-    if kind == "quality" and tried and busy + missing == tried:  # every quality model 503/timeout/404
+    # every quality model failed with any mix of 503/timeout/404/quota-429 (all-quota on this key still switches keys)
+    if kind == "quality" and tried and busy + missing + quota == tried and quota < tried:
         raise _QualityUnavailable()
     _fails_in_row += 1
     if tried and quota == tried:

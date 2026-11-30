@@ -8,8 +8,8 @@ found_at,status,score,company,title,location,region,pay,rounds,contact_email,acc
 2026-11-30T12:09:03.482075+05:30,queued,98,Skyroot,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://skyroot.in
 2026-11-30T12:09:03.482062+05:30,ready,100,Neysa,Data Science / ML Intern (enquiry),India,india,not listed,not listed,hello@neysa.ai,gmail2,cold,https://neysa.ai
 2026-11-30T12:09:03.482049+05:30,queued,98,Ultrahuman,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://ultrahuman.com
-2026-11-30T12:09:03.482037+05:30,queued,100,Murf,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://murf.ai
-2026-11-30T12:09:03.482024+05:30,queued,100,Entropik,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://entropik.io
+2026-11-30T12:09:03.482037+05:30,manual,100,Murf,Data Science / ML Intern (enquiry),India,india,not listed,not listed,enterprise@murf.ai,gmail1,cold,https://murf.ai
+2026-11-30T12:09:03.482024+05:30,ready,100,Entropik,Data Science / ML Intern (enquiry),India,india,not listed,not listed,marketing@entropik.io,gmail1,cold,https://entropik.io
 2026-11-30T12:09:03.482011+05:30,queued,100,CoRover,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://corover.ai
 2026-11-30T12:09:03.481998+05:30,queued,100,Avaamo,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://avaamo.com
 2026-11-30T12:09:03.481985+05:30,queued,100,Pixis,Data Science / ML Intern (enquiry),India,india,not listed,not listed,,,cold,https://pixis.ai
@@ -73,9 +73,9 @@ found_at,status,score,company,title,location,region,pay,rounds,contact_email,acc
 2026-11-30T09:46:20.767063+05:30,scored,25,Higharc,Machine Learning Engineer,United States (Remote),remote,not listed,not listed,,,himalayas,https://himalayas.app/companies/higharc/jobs/machine-learning-engineer?utm_source=api
 2026-11-30T09:46:20.766625+05:30,scored,30,Bjak,Applied AI Engineer - AI Finance Agent,Poland (Remote),remote,not listed,"Online assessment or practical task, Technical interview, CEO / final round",,,himalayas,https://himalayas.app/companies/bjak/jobs/applied-ai-engineer-ai-finance-agent-7966977820?utm_source=api
 2026-11-30T09:46:20.672475+05:30,scored,5,two.jobs,Projektleiter/in Strategische Projekte (80-100%),Zürich,abroad,not listed,not listed,,,arbeitnow,https://www.arbeitnow.ch/jobs/companies/twojobs/projektleiter-in-strategische-projekte-80-100-zurich-79372
-2026-11-30T09:46:20.671669+05:30,new,,Npv,Multimodal ML Engineer,Paris,abroad,,,,,arbeitnow,https://www.arbeitnow.fr/jobs/companies/npv/multimodal-ml-engineer-paris-399076
-2026-11-30T09:46:20.669543+05:30,new,,Cognitive Credit,Market Data Analyst,London,abroad,,,,,arbeitnow,https://www.arbeitnow.co.uk/jobs/companies/cognitive-credit/market-data-analyst-london-144384
-2026-11-30T09:46:20.421587+05:30,new,,Veremark,Data Analyst - Platform Migration,UK Only,abroad,,,,,remoteok,https://remoteOK.com/remote-jobs/remote-data-analyst-platform-migration-veremark-1138339
+2026-11-30T09:46:20.671669+05:30,scored,20,Npv,Multimodal ML Engineer,Paris,abroad,not listed,not listed,,,arbeitnow,https://www.arbeitnow.fr/jobs/companies/npv/multimodal-ml-engineer-paris-399076
+2026-11-30T09:46:20.669543+05:30,scored,25,Cognitive Credit,Market Data Analyst,London,abroad,not listed,not listed,,,arbeitnow,https://www.arbeitnow.co.uk/jobs/companies/cognitive-credit/market-data-analyst-london-144384
+2026-11-30T09:46:20.421587+05:30,scored,20,Veremark,Data Analyst - Platform Migration,UK Only,abroad,not listed,not listed,,,remoteok,https://remoteOK.com/remote-jobs/remote-data-analyst-platform-migration-veremark-1138339
 2026-11-30T09:46:19.520837+05:30,expired,,sarvam,Software Engineer - Model API Platform,Bengaluru,india,,,,,ashby,https://jobs.ashbyhq.com/sarvam/0371342b-5cb8-487b-9310-4d0eb5b37f47
 2026-11-30T09:46:19.518571+05:30,expired,,sarvam,"Embedded Data Scientist, Chanakya",Delhi,india,,,,,ashby,https://jobs.ashbyhq.com/sarvam/dc047f4f-97be-4bb3-a9f1-cebbfc4de3e6
 2026-11-30T09:46:19.518449+05:30,expired,,sarvam,"Data Scientist - Evaluations, Chanakya",Bengaluru,india,,,,,ashby,https://jobs.ashbyhq.com/sarvam/7c42207a-bb56-413c-839f-9ad692df840e

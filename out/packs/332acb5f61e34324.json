@@ -1,0 +1,53 @@
+{
+ "subject": "Data Science / ML Intern enquiry - Pragadeeswaran (M.Sc. Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am reaching out to inquire about Data Science / ML Intern opportunities at Entropik. I am an Integrated M.Sc. Data Science student at Thiagarajar College of Engineering.\n\nI built and deployed an end-to-end Street View GeoAI system (https://github.com/coderpragadeeswaran/geo-cascadia) achieving a 2.52 m median error across 240 buildings. At Zoho, I built a Transformer-based NER model, and at Techknowledgey, I worked on a RAG document-processing pipeline.\n\nMy resume is attached. Are you open to a short call this week to discuss potential intern roles?\n\nThanks,\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "I am an Integrated M.Sc. Data Science student at Thiagarajar College of Engineering with practical ML project and internship experience. I built an end-to-end vision cascade and geolocation system (GEO-CASCADIA), achieving a 2.52 m median error on 240 buildings compared to a 7.25 m baseline. Additionally, I built a Transformer-based NER model during my internship at Zoho and worked on a RAG document-processing pipeline at Techknowledgey. I can contribute to model training, evaluation, and end-to-end pipeline deployment.",
+ "angle": "Integrated M.Sc. Data Science student with practical experience building vision cascades, Transformer models, and RAG pipelines.",
+ "bullets": {
+  "geo1": "Built an end-to-end system turning Google Street View imagery into a geolocated inventory of buildings, streetlights and poles for city corporations.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); rebuilt training data with Gemini pre-labelling and caught train/val duplicate leakage inflating early scores; final detector 0.625 weighted F1 on 150 held-out photos.",
+  "geo3": "Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Worked on a RAG-based document-processing pipeline that extracts text and images from books and compares the output against the original source, flagging mismatches to keep retrieval data clean.",
+  "zoho1": "Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures."
+ },
+ "bullet_order": [
+  "geo2",
+  "tk1",
+  "zoho1",
+  "geo3",
+  "geo1",
+  "geo4"
+ ],
+ "skill_rows": [
+  "ml",
+  "cv",
+  "llm",
+  "backend",
+  "data"
+ ],
+ "interview": [
+  {
+   "q": "Tell me about a complex ML system you built end-to-end.",
+   "a": "I built GEO-CASCADIA, a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM) that processes Google Street View imagery to catalog urban assets. I resolved duplicate train/val data leakage, yielding a 0.625 weighted F1 score on 150 held-out photos, and deployed it on AWS GPU EC2."
+  },
+  {
+   "q": "How did you handle geolocation accuracy in your project?",
+   "a": "I implemented geodesic bearing triangulation across panoramas and matched coordinates to OSM footprints using PostGIS. After fixing a cross-view matching bug, the system achieved a median error of 2.52 m across 240 buildings, improving significantly over the 7.25 m baseline."
+  },
+  {
+   "q": "What work did you do with RAG systems during your internship?",
+   "a": "At Techknowledgey, I worked on a RAG-based document-processing pipeline. The system extracts text and images from books and compares them against original sources to flag mismatches, keeping retrieval data clean."
+  },
+  {
+   "q": "What experience do you have with Transformer architectures?",
+   "a": "At Zoho Corporation, I studied Transformer architectures in depth and built a Transformer-based Named Entity Recognition (NER) model covering data preprocessing, training, and evaluation."
+  },
+  {
+   "q": "How do you identify and fix dataset quality issues?",
+   "a": "In GEO-CASCADIA, I rebuilt the training dataset using Gemini pre-labelling. During evaluation, I caught duplicate leakage between train and validation sets that was artificially inflating early performance metrics before evaluating on a 150-photo held-out set."
+  }
+ ],
+ "gaps": [],
+ "problems": []
+}

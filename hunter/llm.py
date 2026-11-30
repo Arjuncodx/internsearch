@@ -38,6 +38,10 @@ class _KeyExhausted(Exception):
     """Every model tried with the current key returned 429 quota/exceeded or 402."""
 
 
+class _QualityUnavailable(Exception):
+    """Every quality model tried returned 503/5xx, timed out or was 404: fall back to the flash-lite models."""
+
+
 def use_db(con):
     """Share the pipeline's DB connection, so the paid-call counter doesn't open a second writer."""
     global _db
@@ -95,16 +99,19 @@ def _list_models(key):
 
 
 def _candidates(key, kind):
-    """fast: flash-lite first, then other flash. quality: non-lite flash first, lite last.
-    Within each group: stable before preview/exp, then the highest version number."""
+    """fast: flash-lite first, then other flash. quality: non-lite flash first, lite last. lite: flash-lite only
+    (pack fallback when the quality models are busy). Within each group: stable before preview/exp, then the
+    highest version number."""
     def order(n):
         low = n.lower()
         lite = "lite" in low
-        group = (0 if lite else 1) if kind == "fast" else (1 if lite else 0)
+        group = (0 if lite else 1) if kind in ("fast", "lite") else (1 if lite else 0)
         unstable = "preview" in low or "exp" in low
         ver = _version(n)
         return (group, unstable, 0 if ver else 1, tuple(-v for v in ver))
     names = sorted(_list_models(key), key=order)
+    if kind == "lite":
+        return [n for n in names if "lite" in n.lower() and n not in _bad[_key_name]]
     fixed = CONFIG["llm"].get("model", "auto")
     if fixed and fixed != "auto":
         names = [fixed] + [n for n in names if n != fixed]
@@ -158,7 +165,11 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             _announced.add(_key_name)
             log.info("key: %s", _key_name)
         try:
-            return _ask(prompt, temperature, kind)
+            try:
+                return _ask(prompt, temperature, kind)
+            except _QualityUnavailable:
+                log.info("pack model: lite fallback")
+                return _ask(prompt, temperature, "lite")
         except _KeyExhausted:
             if _key_name == "free" and env(_KEYS["paid"]):
                 log.info("free key quota used up on every model tried, switching to the paid key")
@@ -181,7 +192,7 @@ def _ask(prompt, temperature, kind):
         raise LLMBudgetExceeded("no Gemini model left for this run")
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"}}
-    tried = quota = busy = 0
+    tried = quota = busy = missing = 0
     for model in models:
         if (model, kind) not in _announced:
             _announced.add((model, kind))
@@ -215,6 +226,8 @@ def _ask(prompt, temperature, kind):
                         quota += 1
                     if r.status_code in (500, 502, 503, 504):
                         busy += 1
+                    if r.status_code == 404:
+                        missing += 1
                     time.sleep(0 if r.status_code in (402, 404) else 3)
                     break
                 _fails_in_row += 1
@@ -229,6 +242,8 @@ def _ask(prompt, temperature, kind):
                 continue
             _fails_in_row = 0
             return res
+    if kind == "quality" and tried and busy + missing == tried:  # every quality model 503/timeout/404
+        raise _QualityUnavailable()
     _fails_in_row += 1
     if tried and quota == tried:
         raise _KeyExhausted()

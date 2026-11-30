@@ -1,0 +1,35 @@
+{
+ "subject": "Computer Vision Intern application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am writing to apply for the Computer Vision Intern role. I have built and deployed an end-to-end vision system for urban asset intelligence, which achieved a 2.52 m median error on 240 buildings using geodesic triangulation and PostGIS. The system was deployed on AWS GPU EC2 with role-based workflows for field staff. You can view the project at https://github.com/coderpragadeeswaran/geo-cascadia. My resume is attached for your review. Would you be open to a quick chat?\n\nThanks,\nPragadeeswaran\nIf you're not the right person for this, just let me know.",
+ "cover_note": "I have built and deployed an end-to-end vision system for urban asset intelligence, which achieved a 2.52 m median error on 240 buildings using geodesic triangulation and PostGIS. The system was deployed on AWS GPU EC2 with role-based workflows for field staff. I have experience with YOLOv8, OpenCV, and PaddleOCR to build vision cascades. I am ready to plan and execute solutions for your OCR, counting, and measurement projects. My resume is attached for your review. Would you be open to a quick chat?",
+ "angle": "Expertise in building and deploying end-to-end computer vision pipelines for object detection, classification, and measurement.",
+ "interview": [
+  {
+   "q": "How do you handle object detection accuracy in your pipelines?",
+   "a": "I use a cascade approach to improve performance. In my GEO-CASCADIA project, I rebuilt the vision cascade using YOLOv8s, PaddleOCR, and a Nova Lite VLM, which allowed me to reach a 0.625 weighted F1 score on 150 held-out photos."
+  },
+  {
+   "q": "How do you approach measuring objects from camera images?",
+   "a": "I use geometric techniques combined with geospatial data. For my building inventory project, I achieved a 2.52 m median error on 240 buildings by using geodesic triangulation and matching the detections to OSM footprints via PostGIS."
+  },
+  {
+   "q": "What is your experience with OCR technologies?",
+   "a": "I have used PaddleOCR within a vision cascade to extract text from street view imagery. I also have experience with RAG-based pipelines that extract text and images from documents to verify information."
+  },
+  {
+   "q": "How do you handle deployment for computer vision models?",
+   "a": "I have experience deploying models on AWS GPU EC2. I set up role-based workflows for different users, such as Commissioner and Field staff, to interact with the processed data."
+  },
+  {
+   "q": "How do you validate your models before deployment?",
+   "a": "I focus on data integrity and testing. I caught train/val duplicate leakage in my previous project to ensure the model was evaluated on truly held-out data, which significantly raised trust in the final results."
+  }
+ ],
+ "gaps": [
+  "People tracking",
+  "PPE detection"
+ ],
+ "problems": [
+  "email: banned phrase 'i am writing to'"
+ ]
+}

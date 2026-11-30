@@ -1,0 +1,55 @@
+{
+ "subject": "Data Analytics Intern application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am writing about the Data Analytics Intern opening. Your posting highlights data modeling and deriving insights from complex datasets. In my GEO-CASCADIA project (https://github.com/coderpragadeeswaran/geo-cascadia), I modeled spatial data using geodesic triangulation and PostGIS, reaching a 2.52 m median error across 240 buildings compared to a 7.25 m baseline. Previously, I worked as a Data Analytics Intern at Techknowledgey, validating extraction pipelines against original sources to clean data.\n\nMy resume is attached. Could we schedule a brief call to discuss how I can support your data team?\n\nThanks,\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "I am an Integrated M.Sc. Data Science student at Thiagarajar College of Engineering with prior experience as a Data Analytics Intern at Techknowledgey, where I built validation checks to flag text and image mismatches. For my GEO-CASCADIA project, I handled spatial data modeling and geodesic triangulation, achieving a 2.52 m median error across 240 buildings against OpenStreetMap footprints. I bring solid Python, SQL, and statistical modeling skills to support your team's analytics requirements.",
+ "angle": "Prior internship experience building data validation pipelines combined with measurable quantitative modeling on real-world datasets.",
+ "bullets": {
+  "geo1": "Built an end-to-end system turning Google Street View imagery into a geolocated inventory of buildings, streetlights and poles for city corporations.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); rebuilt training data with Gemini pre-labelling and caught train/val duplicate leakage inflating early scores; final detector 0.625 weighted F1 on 150 held-out photos.",
+  "geo3": "Modeled spatial data using geodesic bearing triangulation and PostGIS matching to OSM footprints, achieving a 2.52 m median error across 240 buildings (67.5% within 3.5 m vs 7.25 m baseline).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Built validation logic for a RAG-based document-processing pipeline, extracting text and images from books and flagging mismatches against original sources to ensure clean analytical data.",
+  "zoho1": "Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures."
+ },
+ "bullet_order": [
+  "tk1",
+  "geo3",
+  "geo1",
+  "geo2",
+  "geo4",
+  "zoho1"
+ ],
+ "skill_rows": [
+  "data",
+  "ml",
+  "geo",
+  "backend"
+ ],
+ "interview": [
+  {
+   "q": "How do you ensure data quality and handle discrepancies in an analytics pipeline?",
+   "a": "At Techknowledgey, I worked on a RAG document-processing pipeline that extracted text and images from books. I set up automated comparisons against original source files to detect and flag mismatches, preventing faulty data from contaminating downstream retrieval."
+  },
+  {
+   "q": "Can you give an example of evaluating and validating a data model?",
+   "a": "In GEO-CASCADIA, I evaluated our spatial matching model by benchmarking triangulated coordinates against 240 OpenStreetMap footprints. Tracking median localization error allowed me to optimize matching from a 7.25 m baseline down to 2.52 m, with 67.5% of predictions within 3.5 m."
+  },
+  {
+   "q": "How do you detect and fix data integrity issues during development?",
+   "a": "While training detectors for GEO-CASCADIA, I noticed artificially high validation scores and discovered duplicate image leakage between train and validation sets. I rebuilt the dataset using Gemini pre-labelling and measured performance on a clean held-out set of 150 photos, establishing a verified 0.625 weighted F1."
+  },
+  {
+   "q": "What experience do you have with databases and structured querying?",
+   "a": "I work with SQL, PostgreSQL, PostGIS, and MongoDB. In GEO-CASCADIA, I used PostGIS to perform spatial queries matching triangulated points to OSM polygon footprints, which helped diagnose and resolve cross-view matching bugs."
+  },
+  {
+   "q": "How do you structure your work to collaborate effectively in a remote setting?",
+   "a": "I manage code repositories with Git and deploy backend services using FastAPI and AWS EC2. In my projects, I structure clear data boundaries, such as implementing role-based workflows and ward-level routing to ensure different user tiers access consistent data."
+  }
+ ],
+ "gaps": [
+  "Degree in Printing (qualification listed in job description)",
+  "Dedicated BI visualization tools (e.g. Tableau, Power BI)"
+ ],
+ "problems": []
+}

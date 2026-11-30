@@ -107,7 +107,8 @@ adzuna:
   run_hours: [9, 14]              # IST hours to call (free-tier limits)
 
 jsearch:                          # Google Jobs aggregator via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
-  endpoint: "https://jsearch.p.rapidapi.com/search"
+  base: "https://jsearch.p.rapidapi.com"
+  paths: ["/search", "/search-v2", "/job-search", "/search-jobs"]   # first non-404 is used and remembered
   queries:
     - {q: "data scientist intern", country: in}
     - {q: "data analyst intern", country: in}

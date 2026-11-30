@@ -125,7 +125,7 @@ Return JSON with exactly these keys:
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names)
 {('PREVIOUS ATTEMPT WAS REJECTED FOR: ' + feedback) if feedback else ''}"""
-    return ask_json(prompt, 0.5)
+    return ask_json(prompt, 0.5, kind="quality")
 
 
 def make(job, kind="posting"):

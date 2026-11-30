@@ -9,6 +9,10 @@ on:
         description: "Send today's WhatsApp report now"
         type: boolean
         default: false
+      quick:
+        description: "Quick test: score 3 jobs, build 2 packs, 10-minute limit"
+        type: boolean
+        default: false
 
 concurrency:
   group: hunter
@@ -29,7 +33,10 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Run Hunter
+        timeout-minutes: ${{ inputs.quick && 10 || 45 }}
         env:
+          HUNTER_MAX_SCORE: ${{ inputs.quick && '3' || '' }}
+          HUNTER_MAX_PACKS: ${{ inputs.quick && '2' || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}

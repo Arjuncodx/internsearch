@@ -1,4 +1,7 @@
-"""Gemini wrapper (REST, no SDK). HUNTER_FAKE=1 swaps in a deterministic fake for tests."""
+"""Gemini wrapper (REST, no SDK). HUNTER_FAKE=1 swaps in a deterministic fake for tests.
+
+Models come from ListModels (Gemini "flash" family). Each call tries up to 3 models: on 503/429/404/timeout the
+model is marked bad for this run and the next one is tried at once, so one overloaded model can't stall a run."""
 import json
 import re
 import time
@@ -9,8 +12,13 @@ from .common import CONFIG, env, fake_mode, log
 
 _last = 0.0
 _calls = 0
-_model = None  # Gemini model chosen for this run (config "auto", or after a 404)
-_SKIP = ("lite", "image", "tts", "audio", "live", "embedding")
+_models = None            # ListModels result, cached for the run
+_bad = set()              # models that failed (503/429/404/timeout) during this run
+_announced = set()        # (model, kind) already logged
+_fails_in_row = 0         # consecutive calls that failed on every model tried
+_TIMEOUT = 45
+_EXCLUDE = ("image", "tts", "audio", "live", "embedding")
+_MODELS_PER_CALL = 3
 
 
 class LLMBudgetExceeded(Exception):
@@ -28,9 +36,11 @@ def _version(name):
     return tuple(int(x) for x in m.group(1).split(".")) if m else ()
 
 
-def _pick_model(key):
-    """Newest stable Gemini 'flash' model this key can call. Cached for the run."""
-    global _model
+def _list_models(key):
+    """All Gemini flash models this key can call with generateContent (cached for the run)."""
+    global _models
+    if _models is not None:
+        return _models
     r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
                      params={"key": key, "pageSize": 1000}, timeout=30)
     if r.status_code != 200:
@@ -41,15 +51,29 @@ def _pick_model(key):
         name = m.get("name", "").removeprefix("models/")
         low = name.lower()
         if ("generateContent" in (m.get("supportedGenerationMethods") or []) and "flash" in low
-                and not any(s in low for s in _SKIP)):
+                and not any(x in low for x in _EXCLUDE)):
             names.append(name)
     if not names:
         raise RuntimeError("no usable Gemini flash model for this key")
-    # stable (no preview/exp) first, then the highest version number
-    names.sort(key=lambda n: ("preview" not in n.lower() and "exp" not in n.lower(), _version(n)), reverse=True)
-    _model = names[0]
-    log.info("Gemini model: %s", _model)
-    return _model
+    _models = names
+    return names
+
+
+def _candidates(key, kind):
+    """fast: flash-lite first, then other flash. quality: non-lite flash first, lite last.
+    Within each group: stable before preview/exp, then the highest version number."""
+    def order(n):
+        low = n.lower()
+        lite = "lite" in low
+        group = (0 if lite else 1) if kind == "fast" else (1 if lite else 0)
+        unstable = "preview" in low or "exp" in low
+        ver = _version(n)
+        return (group, unstable, 0 if ver else 1, tuple(-v for v in ver))
+    names = sorted(_list_models(key), key=order)
+    fixed = CONFIG["llm"].get("model", "auto")
+    if fixed and fixed != "auto":
+        names = [fixed] + [n for n in names if n != fixed]
+    return [n for n in names if n not in _bad]
 
 
 def _fake(prompt):
@@ -83,9 +107,11 @@ def _fake(prompt):
     return {}
 
 
-def ask_json(prompt, temperature=0.3):
-    """Send a prompt, get parsed JSON back. Retries on rate limits and bad JSON."""
-    global _last, _calls
+def ask_json(prompt, temperature=0.3, kind="fast"):
+    """Send a prompt, get parsed JSON back. kind="fast" (scoring, alerts) or "quality" (packs).
+    Falls through to the next model on 503/429/404/timeout; raises LLMBudgetExceeded when the quota is gone
+    on every model tried or after 4 failed calls in a row."""
+    global _last, _calls, _fails_in_row
     if fake_mode():
         return _fake(prompt)
     cfg = CONFIG["llm"]
@@ -94,41 +120,52 @@ def ask_json(prompt, temperature=0.3):
     key = env("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY secret is missing")
-    model = _model or cfg["model"]
-    if model == "auto":
-        model = _pick_model(key)
+    models = _candidates(key, kind)[:_MODELS_PER_CALL]
+    if not models:
+        raise LLMBudgetExceeded("no Gemini model left for this run")
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"}}
-    retried_404 = False
-    for attempt in range(5):
+    tried = quota = 0
+    for model in models:
+        if (model, kind) not in _announced:
+            _announced.add((model, kind))
+            log.info("Gemini model: %s (%s)", model, kind)
+        tried += 1
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        wait = cfg["min_seconds_between_calls"] - (time.time() - _last)
-        if wait > 0:
-            time.sleep(wait)
-        _last = time.time()
-        _calls += 1
-        try:
-            r = requests.post(url, params={"key": key}, json=body, timeout=90)
-        except requests.RequestException as e:
-            log.warning("LLM network error: %s", _safe(e, key))
-            time.sleep(10 * (attempt + 1))
-            continue
-        if r.status_code == 404 and not retried_404:
-            log.warning("LLM 404 for model %s: %s", model, _safe(r.text[:300], key))
-            retried_404 = True
-            model = _pick_model(key)
-            continue
-        if r.status_code in (429, 500, 502, 503):
-            log.warning("LLM %s, backing off: %s", r.status_code, _safe(r.text[:300], key))
-            time.sleep(20 * (attempt + 1))
-            continue
-        if r.status_code != 200:
-            log.warning("LLM %s: %s", r.status_code, _safe(r.text[:300], key))
-            raise RuntimeError(f"LLM HTTP {r.status_code}")
-        try:
-            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
-        except (KeyError, IndexError, json.JSONDecodeError) as e:
-            log.warning("LLM bad output (%s), retrying", e)
-            continue
-    raise RuntimeError("LLM failed after retries")
+        for attempt in range(2):  # a second try on the same model only for unparseable output
+            wait = cfg["min_seconds_between_calls"] - (time.time() - _last)
+            if wait > 0:
+                time.sleep(wait)
+            _last = time.time()
+            _calls += 1
+            try:
+                r = requests.post(url, params={"key": key}, json=body, timeout=_TIMEOUT)
+            except requests.RequestException as e:
+                log.warning("LLM %s network error: %s", model, _safe(e, key))
+                _bad.add(model)
+                time.sleep(3)
+                break
+            if r.status_code != 200:
+                log.warning("LLM %s %s: %s", model, r.status_code, _safe(r.text[:300], key))
+                if r.status_code in (404, 429, 500, 502, 503, 504):
+                    _bad.add(model)
+                    if r.status_code == 429 and re.search(r"quota|exceeded", r.text, re.I):
+                        quota += 1
+                    time.sleep(0 if r.status_code == 404 else 3)
+                    break
+                _fails_in_row += 1
+                raise RuntimeError(f"LLM HTTP {r.status_code}")
+            try:
+                text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                res = json.loads(text)
+            except (KeyError, IndexError, ValueError) as e:
+                log.warning("LLM %s bad output (%s)", model, e)
+                continue
+            _fails_in_row = 0
+            return res
+    _fails_in_row += 1
+    if tried and quota == tried:
+        raise LLMBudgetExceeded("Gemini quota exceeded on every model tried")
+    if _fails_in_row >= 4:
+        raise LLMBudgetExceeded("4 LLM calls in a row failed")
+    raise RuntimeError(f"LLM failed on {', '.join(models)}")

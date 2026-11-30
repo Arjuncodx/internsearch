@@ -5,13 +5,21 @@ import time
 from datetime import date
 
 from . import contacts, filtering, mailer, pack, report, resume_pdf, scoring
-from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, fake_mode, job_id, log, now_ist, today_str
+from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, env, fake_mode, job_id, log, now_ist, today_str
 from .db import meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, ask_json
 from .sources import adzuna, alerts, boards, remote
 
-SCORE_PER_RUN = 60
-PACKS_PER_RUN = 15
+SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "60"))
+PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "15"))
+RUN_DEADLINE = time.time() + 25 * 60  # score() and build_packs() start no new job after this
+
+
+def _past_deadline(stage):
+    if time.time() < RUN_DEADLINE:
+        return False
+    log.warning("run deadline (25 min) reached, %s stops here", stage)
+    return True
 
 
 # ---------------------------------------------------------------- discover
@@ -60,6 +68,8 @@ def score(con):
     rows = con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (SCORE_PER_RUN,)).fetchall()
     n = 0
     for j in rows:
+        if _past_deadline("scoring"):
+            break
         try:
             s = scoring.score(dict(j))
         except LLMBudgetExceeded:
@@ -112,6 +122,8 @@ def build_packs(con):
     rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC LIMIT ?",
                        (PACKS_PER_RUN,)).fetchall()
     for row in rows:
+        if _past_deadline("pack building"):
+            break
         j = dict(row)
         try:
             if not j["contact_email"] or not contacts.deliverable(j["contact_email"]):

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import requests
 
 from ..common import CONFIG, env, job_id, log, now_ist, strip_html
+from ..db import connect, meta_get, meta_set
 
 UA = {"User-Agent": "hunter-job-agent/1.0 (personal job search)"}
 
@@ -98,6 +99,28 @@ def hn_hiring():
     return out
 
 
+def _jsearch_saved_path():
+    try:
+        con = connect()
+        try:
+            return meta_get(con, "jsearch_path")
+        finally:
+            con.close()
+    except Exception:
+        return None
+
+
+def _jsearch_save_path(path):
+    try:
+        con = connect()
+        try:
+            meta_set(con, "jsearch_path", path)
+        finally:
+            con.close()
+    except Exception as e:
+        log.warning("could not save JSearch path: %s", e)
+
+
 def jsearch():
     key = env("RAPIDAPI_KEY")
     if not key:
@@ -106,13 +129,41 @@ def jsearch():
     cfg = CONFIG["jsearch"]
     if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("HUNTER_FORCE_ALL"):
         return []
+    base = cfg.get("base", "https://jsearch.p.rapidapi.com")
+
+    def get(path, q, country):
+        return requests.get(base + path,
+                            params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
+                                    "country": country, "language": "en"},
+                            headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
+
+    paths = list(cfg.get("paths") or ["/search"])
+    saved = _jsearch_saved_path()
+    if saved in paths:  # last run's working path first
+        paths.remove(saved)
+        paths.insert(0, saved)
+    path = None
     out = []
     for item in cfg["queries"]:
         q, country = item["q"], item["country"]
-        r = requests.get(cfg.get("endpoint", "https://jsearch.p.rapidapi.com/search"),
-                         params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
-                                 "country": country, "language": "en"},
-                         headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
+        if path is None:  # first query: find the first path that isn't a 404
+            misses = []
+            for p in paths:
+                r = get(p, q, country)
+                if r.status_code != 404:
+                    path = p
+                    break
+                misses.append((p, r.text[:300]))
+            if path is None:
+                for p, body in misses:
+                    log.warning("JSearch %s -> 404: %s", p, body)
+                log.warning("JSearch: no working path, skipping JSearch")
+                return []
+            log.info("JSearch path: %s", path)
+            if path != saved:
+                _jsearch_save_path(path)
+        else:
+            r = get(path, q, country)
         if r.status_code != 200:
             log.warning("JSearch '%s' (%s) -> %s: %s", q, country, r.status_code, r.text[:300])
             continue

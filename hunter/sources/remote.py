@@ -107,19 +107,26 @@ def jsearch():
     if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("HUNTER_FORCE_ALL"):
         return []
     out = []
-    for q in cfg["queries"]:
+    for item in cfg["queries"]:
+        q, country = item["q"], item["country"]
         r = requests.get(cfg.get("endpoint", "https://jsearch.p.rapidapi.com/search"),
-                         params={"query": q, "page": 1, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"]},
+                         params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
+                                 "country": country, "language": "en"},
                          headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
         if r.status_code != 200:
-            log.warning("JSearch '%s' -> %s: %s", q, r.status_code, r.text[:300])
+            log.warning("JSearch '%s' (%s) -> %s: %s", q, country, r.status_code, r.text[:300])
             continue
-        for j in r.json().get("data", []):
-            loc = ", ".join(x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)
+        payload = r.json().get("data")
+        jobs = payload.get("jobs", []) if isinstance(payload, dict) else (payload or [])
+        for j in jobs:
+            loc = j.get("job_location") or ", ".join(
+                x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)
             if j.get("job_is_remote"):
                 loc += " (Remote)"
             desc = j.get("job_description") or ""
-            if j.get("job_min_salary"):
+            if j.get("job_salary_string"):
+                desc += f"\nSalary: {j['job_salary_string']}"
+            elif j.get("job_min_salary"):
                 desc += f"\nSalary: {j['job_min_salary']}-{j.get('job_max_salary')} {j.get('job_salary_currency') or ''} per {j.get('job_salary_period') or ''}"
             dom = ""
             if j.get("employer_website"):

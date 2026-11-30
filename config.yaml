@@ -108,9 +108,18 @@ adzuna:
 
 jsearch:                          # Google Jobs aggregator via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
   endpoint: "https://jsearch.p.rapidapi.com/search"
-  queries: ["data scientist intern india", "data analyst intern india", "machine learning intern",
-            "AI engineer fresher india", "GIS analyst", "computer vision intern", "LLM engineer intern",
-            "data science internship remote", "machine learning engineer entry level remote"]
+  queries:
+    - {q: "data scientist intern", country: in}
+    - {q: "data analyst intern", country: in}
+    - {q: "machine learning intern", country: in}
+    - {q: "AI engineer fresher", country: in}
+    - {q: "GIS analyst", country: in}
+    - {q: "computer vision intern", country: in}
+    - {q: "data analyst fresher", country: in}
+    - {q: "LLM engineer intern", country: in}
+    - {q: "remote machine learning intern", country: us}
+    - {q: "remote data science intern", country: us}
+    - {q: "data science graduate", country: gb}
   date_posted: 3days
   pages: 1
   run_hours: [9]                  # once a day: free tier is small

@@ -3,6 +3,7 @@ SAFETY: nothing is ever sent unless config mode is 'preview' or 'live'.
 'live' additionally needs the secret HUNTER_ALLOW_SEND=yes."""
 import email
 import imaplib
+import re
 import smtplib
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -38,9 +39,11 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
         raise SendingLocked("dry_run: sending disabled")
     real_to = to_addr
     if mode == "preview":
-        to_addr = env("REVIEW_TO")
+        to_addr = (env("REVIEW_TO") or "").strip().strip("\"'<>").strip()
         if not to_addr:
             raise SendingLocked("preview mode needs REVIEW_TO secret")
+        if not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", to_addr):
+            raise SendingLocked("REVIEW_TO is not a valid email")
         subject = f"[HUNTER PREVIEW -> {real_to}] {subject}"
     pw = password(acc)
     if not pw:

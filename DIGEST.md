@@ -1,4 +1,4 @@
-# Hunter digest - 30 Nov 2026 18:58 IST
+# Hunter digest - 30 Nov 2026 19:20 IST
 
 Mode: **dry_run**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
 
@@ -37,4 +37,4 @@ Mode: **dry_run**. Packs (email, cover note, interview prep) are in `packs/`; re
 | himalayas | 36 | 0 |
 | greenhouse | 147 | 0 |
 | ashby | 174 | 0 |
-| arbeitnow | 58 | 0 |
+| arbeitnow | 68 | 0 |

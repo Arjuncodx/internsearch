@@ -1,4 +1,4 @@
-# Hunter digest - 30 Nov 2026 13:02 IST
+# Hunter digest - 30 Nov 2026 13:08 IST
 
 Mode: **preview**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
 

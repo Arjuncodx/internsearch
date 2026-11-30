@@ -212,6 +212,9 @@ def write_pack_files(j, p, acc, pdf_rel):
 
 
 def build_packs(con):
+    if not CONFIG.get("packs_enabled", True):
+        log.info("packs paused")
+        return
     rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC").fetchall()
     tried = cold = 0
     for row in rows:

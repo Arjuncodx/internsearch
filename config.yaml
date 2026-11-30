@@ -44,7 +44,7 @@ top_score: 85                     # >= this goes to the "top" account
 
 llm:
   model: auto                     # auto = newest stable Gemini flash model; or a fixed name
-  max_calls_per_run: 40           # Gemini free tier
+  max_calls_per_run: 150          # Gemini paid tier
   min_seconds_between_calls: 4.5  # free-tier rate limit safety
 
 roles:

@@ -10,8 +10,8 @@ from .db import meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
 from .sources import adzuna, alerts, boards, remote
 
-SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "20"))
-PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "4"))
+SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "50"))
+PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "12"))
 COLD_PACKS_PER_RUN = 5
 RUN_DEADLINE = time.time() + 25 * 60  # score() and build_packs() start no new job after this
 

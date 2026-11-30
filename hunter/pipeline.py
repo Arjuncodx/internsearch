@@ -81,14 +81,24 @@ def discover(con, sources=None):
 
 # ---------------------------------------------------------------- score
 def score(con):
-    """Score 'new' jobs, then re-score older-version scores (highest first), all within HUNTER_MAX_SCORE."""
-    rows = con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (SCORE_PER_RUN,)).fetchall()
-    left = SCORE_PER_RUN - len(rows)
-    redo = con.execute("""SELECT * FROM jobs WHERE status IN ('scored','queued','ready','manual')
-                          AND COALESCE(score_version,1) < ? ORDER BY score DESC LIMIT ?""",
-                       (scoring.SCORING_VERSION, max(0, left))).fetchall() if left > 0 else []
+    """Score 'new' jobs, then re-score older-version scores (highest first), all within HUNTER_MAX_SCORE.
+    HUNTER_RESCORE_FIRST=1 puts the re-scores first."""
+    def new_jobs(limit):
+        return con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (limit,)).fetchall()
+
+    def old_version(limit):
+        return con.execute("""SELECT * FROM jobs WHERE status IN ('scored','queued','ready','manual')
+                              AND COALESCE(score_version,1) < ? ORDER BY score DESC LIMIT ?""",
+                           (scoring.SCORING_VERSION, limit)).fetchall()
+
+    if env("HUNTER_RESCORE_FIRST") == "1":
+        first = old_version(SCORE_PER_RUN)
+        then = new_jobs(SCORE_PER_RUN - len(first)) if SCORE_PER_RUN - len(first) > 0 else []
+    else:
+        first = new_jobs(SCORE_PER_RUN)
+        then = old_version(SCORE_PER_RUN - len(first)) if SCORE_PER_RUN - len(first) > 0 else []
     n = rescored = 0
-    for j in list(rows) + list(redo):
+    for j in list(first) + list(then):
         if _past_deadline("scoring"):
             break
         again = j["status"] != "new"
@@ -307,6 +317,7 @@ def daily_report(con, force=False):
     text = report.build_text(con, mode)
     (OUT).mkdir(exist_ok=True)
     (OUT / f"whatsapp_{today_str()}.txt").write_text(text, encoding="utf-8")
+    report.telegram(text)   # each one sends only if its secrets exist
     report.whatsapp(text)
     meta_set(con, "reported", today_str())
     return text

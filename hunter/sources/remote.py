@@ -1,6 +1,7 @@
 """Free public job APIs with worldwide/remote coverage + Google-Jobs aggregator (JSearch)
 + Hacker News 'Who is hiring' threads. All official APIs, no scraping, no login."""
 import re
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -121,7 +122,14 @@ def _jsearch_save_path(path):
         log.warning("could not save JSearch path: %s", e)
 
 
+JSEARCH_TIMEOUT = 25        # seconds per request, no retry
+JSEARCH_BUDGET = 5 * 60     # seconds per run: no new query starts after this
+
+
 def jsearch():
+    if env("HUNTER_SKIP_JSEARCH") == "1":
+        log.info("JSearch skipped (HUNTER_SKIP_JSEARCH=1)")
+        return []
     key = env("RAPIDAPI_KEY")
     if not key:
         log.info("RAPIDAPI_KEY missing, skipping JSearch")
@@ -130,19 +138,14 @@ def jsearch():
     if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("HUNTER_FORCE_ALL"):
         return []
     base = cfg.get("base", "https://jsearch.p.rapidapi.com")
+    started = time.time()
 
     def get(path, q, country):
-        for attempt in range(2):  # a timed-out query is retried once
-            try:
-                return requests.get(base + path,
-                                    params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
-                                            "country": country, "language": "en"},
-                                    headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
-                                    timeout=60)
-            except requests.Timeout:
-                if attempt:
-                    raise
-                log.info("JSearch '%s' (%s) timed out, retrying once", q, country)
+        return requests.get(base + path,
+                            params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
+                                    "country": country, "language": "en"},
+                            headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+                            timeout=JSEARCH_TIMEOUT)
 
     paths = list(cfg.get("paths") or ["/search"])
     saved = _jsearch_saved_path()
@@ -151,7 +154,10 @@ def jsearch():
         paths.insert(0, saved)
     path = None
     out = []
-    for item in cfg["queries"]:
+    for done, item in enumerate(cfg["queries"]):
+        if time.time() - started > JSEARCH_BUDGET:
+            log.info("JSearch budget reached after %d queries", done)
+            break
         q, country = item["q"], item["country"]
         try:  # one failing query only skips that query
             if path is None:  # first query: find the first path that isn't a 404

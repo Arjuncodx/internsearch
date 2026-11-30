@@ -35,6 +35,44 @@ def whatsapp(text):
     return ok
 
 
+def telegram(text):
+    """Send the report through a Telegram bot (plain text, chunks under 4000 chars). The token is never logged."""
+    token, chat = env("TELEGRAM_BOT_TOKEN"), env("TELEGRAM_CHAT_ID")
+    if not (token and chat):
+        log.info("Telegram secrets missing, Telegram skipped")
+        return False
+    chunks, cur = [], ""
+    for line in text.split("\n"):
+        while len(line) > 3900:  # a single very long line
+            chunks.append(line[:3900])
+            line = line[3900:]
+        if len(cur) + len(line) + 1 > 3900:
+            chunks.append(cur)
+            cur = ""
+        cur += line + "\n"
+    if cur.strip():
+        chunks.append(cur)
+    sent = 0
+    for c in chunks:
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              json={"chat_id": chat, "text": c, "disable_web_page_preview": True}, timeout=30)
+            if r.status_code == 200 and r.json().get("ok"):
+                sent += 1
+            else:
+                desc = ""
+                try:
+                    desc = r.json().get("description", "")
+                except ValueError:
+                    desc = r.text[:200]
+                log.warning("Telegram send failed: %s %s", r.status_code, str(desc).replace(token, "***"))
+        except requests.RequestException as e:
+            log.warning("Telegram send failed: %s", str(e).replace(token, "***"))
+    if sent:
+        log.info("Telegram report sent (%d of %d messages)", sent, len(chunks))
+    return sent == len(chunks)
+
+
 def skill_radar(con, top=10):
     c = Counter()
     for r in con.execute("SELECT gaps FROM jobs WHERE gaps IS NOT NULL AND gaps != '' "

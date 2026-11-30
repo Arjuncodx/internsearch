@@ -37,7 +37,8 @@ jobs:
         env:
           HUNTER_MAX_SCORE: ${{ inputs.quick && '3' || '' }}
           HUNTER_MAX_PACKS: ${{ inputs.quick && '2' || '' }}
-          HUNTER_FORCE_ALL: ${{ inputs.quick && '1' || '' }}
+          HUNTER_SKIP_JSEARCH: ${{ inputs.quick && '1' || '' }}
+          HUNTER_RESCORE_FIRST: ${{ inputs.quick && '1' || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
@@ -47,6 +48,8 @@ jobs:
           STUDENT_APP_PASSWORD: ${{ secrets.STUDENT_APP_PASSWORD }}
           CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
           CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REVIEW_TO: ${{ secrets.REVIEW_TO }}
           HUNTER_ALLOW_SEND: ${{ secrets.HUNTER_ALLOW_SEND }}
         run: python -m hunter run ${{ inputs.report_now && '--report-now' || '' }}

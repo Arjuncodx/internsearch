@@ -1,0 +1,32 @@
+{
+ "subject": "Data Analyst Masterclass Internship application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am writing for the Data Analyst Masterclass internship. I use Python, SQL, and AI to extract business insights from complex datasets. For my GEO-CASCADIA project (https://github.com/coderpragadeeswaran/geo-cascadia), I located 240 buildings to a 2.52 m median error and deployed the system on AWS GPU EC2. I'm currently building Insightwell to turn Excel files into conversational dashboards using a multi-agent AI panel. Previously, I built a Transformer-based Named Entity Recognition model at Zoho Corporation. My resume is attached.\n\nWould you be open to a quick chat?\n\nThanks,\nPragadeeswaran\n\nIf you're not the right person for this, just let me know.",
+ "cover_note": "I am an Integrated M.Sc. Data Science student skilled in Python, SQL, and Excel. For GEO-CASCADIA (https://github.com/coderpragadeeswaran/geo-cascadia), I achieved a 2.52 m median error locating buildings and deployed the tool on AWS GPU EC2. I'm currently building Insightwell to automate business insights and charts from CSV files using conversational AI agents. At Techknowledgey, I worked on a RAG-based pipeline that extracts text and images from books. I am ready to apply these skills to your internship.",
+ "angle": "Combines advanced spatial data engineering with conversational AI for business analytics to meet the internship's focus on AI-driven data insights.",
+ "interview": [
+  {
+   "q": "How do you ensure the accuracy of your data analysis?",
+   "a": "In GEO-CASCADIA, I caught train/val duplicate leakage to ensure model reliability. In Insightwell, I use a self-benchmarking engine that only accepts forecasting methods that beat a simple baseline on held-out data."
+  },
+  {
+   "q": "What experience do you have with SQL for data tasks?",
+   "a": "I use SQL and PostGIS for spatial data matching. In GEO-CASCADIA, I used PostGIS to match geolocated buildings to OSM footprints, reducing the median location error to 2.52 m."
+  },
+  {
+   "q": "How can AI improve traditional business reporting?",
+   "a": "I'm currently building Insightwell to make reporting conversational. It uses a multi-agent panel to resolve contradictions and generates live dashboards with ECharts directly from Excel or CSV files."
+  },
+  {
+   "q": "Tell us about your experience with machine learning models.",
+   "a": "At Zoho Corporation, I built a Transformer-based Named Entity Recognition model. I also used YOLOv8s and PaddleOCR in GEO-CASCADIA to create a geolocated inventory of urban assets."
+  },
+  {
+   "q": "Have you worked with cloud platforms for data projects?",
+   "a": "Yes, I deployed GEO-CASCADIA on AWS GPU EC2. This included setting up role-based workflows for Commissioner, Zonal, and Field staff to access the geolocated asset inventory."
+  }
+ ],
+ "gaps": [
+  "Power BI"
+ ],
+ "problems": []
+}

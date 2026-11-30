@@ -1,18 +1,31 @@
-# Hunter digest - 30 Nov 2026 19:32 IST
+# Hunter digest - 30 Nov 2026 19:40 IST
 
-Mode: **dry_run**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
+Mode: **live**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
 
 | Score | Posted | Status | Company | Role | Location | Pay | Rounds | Contact | Link |
 |---|---|---|---|---|---|---|---|---|---|
-| 100 | 3d ago | ready | Vinfotech | Computer Vision Intern [pack](packs/2026-11-30/83b77e9a048b2b2a/README.md) | Madhya Pradesh | Up to ₹15,000.00 per month | not listed | jobs@vinfotech.com | [open](https://in.indeed.com/viewjob?jk=9b1b5c5389ae8525) |
+| 100 | 2d ago | manual | MedTourEasy Chennai | AI Data Analysis Traniee [pack](packs/2026-11-30/be5aa5699abe7be3/README.md) | India | not listed | not listed |  | [open](https://www.fundocareer.com/joblist/148393) |
+| 100 | 1d ago | manual | EasyShiksha | Data Analyst Masterclass: Learn AI Business Insights Interns [pack](packs/2026-11-30/a3dda23797ad2c66/README.md) | Anywhere (Remote) | not listed | not listed |  | [open](https://easyshiksha.com/online_courses/data-analyst-masterclass-learn-ai-business-insights) |
+| 100 | 1d ago | manual | Genixbit | AI & Machine Learning Internship [pack](packs/2026-11-30/b299684af923d59b/README.md) | Ahmedabad, Gujarat | not listed | not listed |  | [open](https://genixbit.com/careers/ai-ml-internship-remote) |
+| 98 | 2d ago | manual | insiderOne AI | Agentic AI Engineer Intern [pack](packs/2026-11-30/8b50c2a726e0722c/README.md) | Mumbai, Maharashtra | ₹50,000 to ₹75,000 a month | not listed |  | [open](https://in.jooble.org/jdp/-114505593655361012) |
+| 88 | 2d ago | manual | EasyShiksha | Complete Data Science & Machine Learning: Van beginner tot e [pack](packs/2026-11-30/6f83209adb5d87de/README.md) | Anywhere (Remote) | not listed | not listed |  | [open](https://easyshiksha.com/nl/online_cursussen/data-science-machine-learning-bootcamp-python-ai) |
+| 85 | 3d ago | manual | Wayfair | Machine Learning Intern [pack](packs/2026-11-30/2c5f32fe3c27e11b/README.md) | Bengaluru, Karnataka | not listed | not listed |  | [open](https://www.wayfair.com/careers/job/machine-learning-intern/2-21687) |
+| 75 | 1d ago | manual | rconsoft solution | Gen AI Intern [pack](packs/2026-11-30/ef1d60c770a5416a/README.md) | Bhubaneswar, Odisha | not listed | not listed |  | [open](https://in.jooble.org/jdp/4592575913560401132) |
 
 ## Skill-gap radar
 What matched jobs keep asking for that your profile doesn't show. Learn the top ones.
 
-- **cctv people tracking algorithms (e.g. bytetrack, deepsort)** - 1 jobs
-- **multi-camera person re-identification (re-id)** - 1 jobs
-- **assembly verification experience** - 1 jobs
-- **ppe detection experience** - 1 jobs
+- **power bi** - 2 jobs
+- **big data** - 1 jobs
+- **tableau** - 1 jobs
+- **r** - 1 jobs
+- **healthcare analytics experience** - 1 jobs
+- **m.tech or ms degree (candidate is in integrated m.sc.)** - 1 jobs
+- **fine-tuning llm embeddings** - 1 jobs
+- **javascript** - 1 jobs
+- **digital marketing** - 1 jobs
+- **seo** - 1 jobs
+- **langchain** - 1 jobs
 
 ## Sources
 

@@ -1,0 +1,35 @@
+{
+ "subject": "Agentic AI Engineer Intern application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am writing to apply for the Agentic AI Engineer Intern role. The job requires working Python and an LLM API project, which matches my experience. For GEO-CASCADIA (https://github.com/coderpragadeeswaran/geo-cascadia), I deployed an end-to-end system on AWS GPU EC2 that achieved a 2.52 m median error on 240 buildings. I'm currently building Insightwell, using Python, the Gemini API, and a multi-agent panel. My resume is attached.\n\nHappy to share more or do a short call.\n\nThanks,\nPragadeeswaran\nIf you're not the right person for this, just let me know.",
+ "cover_note": "I am applying for the Agentic AI Engineer Intern role because my background in Python and language model APIs fits your needs. In GEO-CASCADIA, I deployed an end-to-end system on AWS GPU EC2, achieving a 2.52 m median error on 240 buildings. I'm currently building Insightwell, which uses Python, the Gemini API, and a multi-agent panel to handle data analysis tasks. My resume is attached with full details.",
+ "angle": "Strong Python and LLM agent background demonstrated through a deployed end-to-end vision cascade and multi-agent AI system.",
+ "interview": [
+  {
+   "q": "How do you build and test small agents in Python?",
+   "a": "I use Python with APIs like Gemini and build multi-agent panels, such as in Insightwell where an analyst, statistician, and skeptic collaborate. A judge model resolves contradictions before outputting results."
+  },
+  {
+   "q": "How do you measure if an agent or model gets a task wrong?",
+   "a": "I use held-out test data and self-benchmarking engines. For instance, in Insightwell, forecasting methods are tested against simple baselines on held-out data to keep results honest."
+  },
+  {
+   "q": "Can you describe your experience deploying systems on AWS?",
+   "a": "Yes, I shipped GEO-CASCADIA on AWS GPU EC2 with role-based workflows for Commissioner, Zonal, and Field staff, handling a vision cascade of YOLOv8s, PaddleOCR, and Nova Lite VLM."
+  },
+  {
+   "q": "How do you handle context and retrieval in your projects?",
+   "a": "In Citewise, I improved document retrieval using hybrid keyword and semantic search with BM25, FAISS, sentence-transformers, and cross-encoder re-ranking, measured on faithfulness."
+  },
+  {
+   "q": "What is your experience with OCR and vision models?",
+   "a": "In GEO-CASCADIA, I rebuilt a vision cascade using YOLOv8s, PaddleOCR, and Nova Lite VLM to reach a 0.625 weighted F1 score on 150 held-out photos."
+  }
+ ],
+ "gaps": [
+  "LangChain"
+ ],
+ "problems": [
+  "email: banned phrase 'i am writing to'",
+  "cover: banned phrase 'i am applying'"
+ ]
+}

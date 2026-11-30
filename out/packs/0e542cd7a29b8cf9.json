@@ -1,0 +1,56 @@
+{
+ "subject": "Data Science / ML Intern Application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am reaching out regarding a Data Science / ML Intern position at Dhruva Space. As an Integrated M.Sc. Data Science student at TCE, I specialize in computer vision and geospatial analytics. In my project GEO-CASCADIA (https://github.com/coderpragadeeswaran/geo-cascadia), I built an end-to-end system achieving a 2.52 m median location error across 240 buildings using geodesic triangulation and PostGIS. I also completed internships at Zoho Corporation building Transformer NER models and Techknowledgey working on RAG pipelines. My resume is attached. Are you available for a short call next week?\n\nThanks,\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "I am an Integrated M.Sc. Data Science student at Thiagarajar College of Engineering focusing on computer vision and geospatial machine learning. In my GEO-CASCADIA project, I built an end-to-end GeoAI system achieving a 2.52 m median error on 240 buildings using geodesic bearing triangulation and PostGIS. Additionally, I built Transformer-based NER models at Zoho Corporation and worked on RAG document processing pipelines at Techknowledgey. I bring practical spatial data and ML experience to Dhruva Space.",
+ "angle": "Integrated M.Sc. Data Science student combining spatial analytics and computer vision, demonstrated by building an end-to-end GeoAI system achieving 2.52 m median location error.",
+ "bullets": {
+  "geo1": "Built an end-to-end GeoAI system processing Street View imagery to map geolocated urban assets for city infrastructure databases.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); rebuilt training data with Gemini pre-labelling and caught train/val duplicate leakage inflating early scores; final detector 0.625 weighted F1 on 150 held-out photos.",
+  "geo3": "Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Worked on a RAG-based document-processing pipeline that extracts text and images from books and compares the output against the original source, flagging mismatches to keep retrieval data clean.",
+  "zoho1": "Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures."
+ },
+ "bullet_order": [
+  "geo3",
+  "geo1",
+  "geo2",
+  "geo4",
+  "tk1",
+  "zoho1"
+ ],
+ "skill_rows": [
+  "geo",
+  "cv",
+  "ml",
+  "data",
+  "backend"
+ ],
+ "interview": [
+  {
+   "q": "How did you achieve a 2.52 m median error in object geolocation?",
+   "a": "I implemented geodesic bearing triangulation across multiple panoramic views and matched target rays to OpenStreetMap footprints in PostGIS. I also identified and resolved a cross-view matching bug, reducing median error from 7.25 m to 2.52 m on 240 evaluated buildings."
+  },
+  {
+   "q": "How did you design the vision cascade for asset detection?",
+   "a": "I constructed a 3-tier cascade: YOLOv8s for initial bounding box detection, PaddleOCR for textual asset parsing, and Amazon Nova Lite VLM for refined verification. I pre-labelled data using Gemini and resolved train/validation duplicate leakage, yielding a 0.625 weighted F1 score."
+  },
+  {
+   "q": "What experience do you have with geospatial software and APIs?",
+   "a": "I work extensively with PostGIS, OpenStreetMap footprints, Google Street View API, and geodesic calculations in Python. In GEO-CASCADIA, I combined these tools into an integrated pipeline for geographic entity mapping."
+  },
+  {
+   "q": "How did you handle model deployment and platform infrastructure?",
+   "a": "I deployed the system on AWS GPU EC2 instances using FastAPI and React. I built multi-tier workflows for Zonal and Field Commissioners with ward-level task routing to handle real-world operations."
+  },
+  {
+   "q": "What work have you done with NLP and text processing?",
+   "a": "At Zoho, I built a Transformer-based Named Entity Recognition model covering preprocessing, training, and evaluation. At Techknowledgey, I worked on a RAG document-processing pipeline comparing extracted text and image content against original sources."
+  }
+ ],
+ "gaps": [
+  "Satellite imagery domain specifics",
+  "C++ embedded ML"
+ ],
+ "problems": []
+}

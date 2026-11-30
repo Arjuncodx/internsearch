@@ -1,10 +1,12 @@
-# Hunter digest - 30 Nov 2026 12:20 IST
+# Hunter digest - 30 Nov 2026 12:33 IST
 
 Mode: **preview**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
 
 | Score | Posted | Status | Company | Role | Location | Pay | Rounds | Contact | Link |
 |---|---|---|---|---|---|---|---|---|---|
 | 100 | 3d ago | ready | Vinfotech | Computer Vision Intern [pack](packs/2026-11-30/83b77e9a048b2b2a/README.md) | Madhya Pradesh | Up to ₹15,000.00 per month | not listed | jobs@vinfotech.com | [open](https://in.indeed.com/viewjob?jk=9b1b5c5389ae8525) |
+| 100 | unknown | ready | Neysa | Data Science / ML Intern (enquiry) [pack](packs/2026-11-30/97a9fd786aae984d/README.md) | India | not listed | not listed | hello@neysa.ai | [open](https://neysa.ai) |
+| 100 | unknown | ready | Dhruva Space | Data Science / ML Intern (enquiry) [pack](packs/2026-11-30/0e542cd7a29b8cf9/README.md) | India | not listed | not listed | careers@dhruvaspace.com | [open](https://dhruvaspace.com) |
 | 100 | unknown | ready | Locus | Data Science / ML Intern (enquiry) [pack](packs/2026-11-30/6d12fc6557432bb6/README.md) | India | not listed | not listed | careers@locus.sh | [open](https://locus.sh) |
 | 100 | 2d ago | manual | MedTourEasy Chennai | AI Data Analysis Traniee [pack](packs/2026-11-30/be5aa5699abe7be3/README.md) | India | not listed | not listed |  | [open](https://www.fundocareer.com/joblist/148393) |
 | 100 | 1d ago | manual | Genixbit | AI & Machine Learning Internship [pack](packs/2026-11-30/b299684af923d59b/README.md) | Ahmedabad, Gujarat | not listed | not listed |  | [open](https://genixbit.com/careers/ai-ml-internship-remote) |
@@ -49,7 +51,7 @@ What matched jobs keep asking for that your profile doesn't show. Learn the top 
 | jsearch:FundoCareer | 1 | 1 |
 | remotive | 2 | 0 |
 | remoteok | 13 | 0 |
-| lever | 42 | 0 |
+| lever | 43 | 0 |
 | jsearch:Wellfound | 1 | 0 |
 | jsearch:Way2Freshers | 1 | 0 |
 | jsearch:The Elite Job | 2 | 0 |

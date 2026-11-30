@@ -11,7 +11,10 @@ BANNED = ["hope this email finds you", "hope this finds you", "i am writing to",
           "delve", "thrilled", "excited to apply", "esteemed", "synergy", "dynamic team", "cutting-edge",
           "revolutionize", "game-changer", "testament", "in today's", "fast-paced world", "i am confident that",
           "kindly", "do the needful", "—",  # em dash
-          "extensively", "strongly", "hands-on experience", "i am applying", "would welcome", "best regards"]
+          "extensively", "strongly", "hands-on experience", "i am applying", "would welcome", "best regards",
+          "reaching out", "inquire", "i focus on", "real-world", "current projects", "i would appreciate", "opportunities"]
+CLOSING_ASKS = ["Happy to share more or do a short call.", "Would you be open to a quick chat?"]
+OPT_OUT = "If you're not the right person for this, just let me know."
 ALLOW = {"hi", "hello", "dear", "thanks", "thank", "regards", "best", "i", "i'm", "i've", "tce", "m.sc", "msc",
          "linkedin", "github", "resume", "cv", "pdf", "india", "tamil", "nadu", "madurai", "ps", "p.s"}
 TOKEN = re.compile(r"\b[A-Za-z][A-Za-z0-9+#.\-/]*[A-Za-z0-9+#]\b")
@@ -85,6 +88,42 @@ def _bullet_index():
     return idx
 
 
+# ---------------------------------------------------------------- fact lock
+EXPERIENCE_IDS = {b["id"] for e in MASTER["experience"] for b in e["bullets"]}  # never rewritten
+VOCAB = {t.lower() for t in TECH} | {i.lower() for v in MASTER["skills"].values() for i in v["items"]}
+
+
+def _tech_terms(text):
+    """Tech terms in a text: known tool/skill names plus tokens with inner capitals or digits (YOLOv8, RAG-based)."""
+    low = (text or "").lower()
+    terms = {t for t in VOCAB if re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", low)}
+    for tok in TOKEN.findall(text or ""):
+        if any(c.isupper() for c in tok[1:]) or any(c.isdigit() for c in tok):
+            terms.add(tok.lower())
+    return terms
+
+
+def _rewrite_ok(new, orig):
+    """A project-bullet rewrite may only use tech terms already in that same original bullet."""
+    o = orig.lower()
+    return all(t in o for t in _tech_terms(new))
+
+
+def _experience_problems(text):
+    """Sentences about a past job may only use tech terms from that job's own bullet (plus its name/role/place)."""
+    probs = []
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        low = sent.lower()
+        for e in MASTER["experience"]:
+            if e["company"].split()[0].lower() not in low:
+                continue
+            allowed = " ".join([e["company"], e["role"], e["location"]] + [b["text"] for b in e["bullets"]]).lower()
+            for t in sorted(_tech_terms(sent)):
+                if t not in allowed:
+                    probs.append(f"sentence about {e['company'].split()[0]} uses '{t}', which is not in that job's bullet")
+    return probs
+
+
 def build(job, kind="posting", feedback=""):
     bullets = _bullet_index()
     bl = "\n".join(f"{k}: {v}" for k, v in bullets.items())
@@ -112,7 +151,7 @@ DESCRIPTION:
 
 Return JSON with exactly these keys:
 "bullet_order": bullet ids, most relevant first (all ids),
-"rewrites": {{bullet_id: reworded text}} for at most 3 bullets, ONLY to mirror the job's wording. Same facts, same numbers, no new tools. Omit if not needed.
+"rewrites": {{bullet_id: reworded text}} for at most 3 PROJECT bullets (never {', '.join(sorted(EXPERIENCE_IDS))}), ONLY to mirror the job's wording. Same facts, same numbers, no tools that are not already in that bullet. Omit if not needed.
 "skill_rows": skill row ids to show, most relevant first (3 to 6),
 "angle": one line: the single strongest reason this candidate fits this job,
 "email_subject": short, specific, e.g. "<Role> application - Pragadeeswaran (Data Science, TCE)",
@@ -121,10 +160,14 @@ Return JSON with exactly these keys:
    job and the ONE matching proof from the candidate (with a number). Lead proof: prefer "built and deployed an end-to-end system"
    or "2.52 m median error on 240 buildings". Use the 0.625 F1 only if the job is specifically about object detection accuracy.
    Mention the GEO-CASCADIA repo link {MASTER['portfolio_link']} once.
-   Say the resume is attached. End with a simple ask (a short call or next step). Sign off exactly "Thanks,\\nPragadeeswaran".
-   Last line: "If this isn't the right inbox, just tell me and I won't follow up."
+   For past jobs use the exact verbs from the bullets ('worked on' for Techknowledgey, 'built a ... model' for Zoho). Never pluralise.
+   A sentence about Techknowledgey or Zoho may only name tools/techniques written in that job's own bullet.
+   Say the resume is attached. End with exactly one of these asks: "{CLOSING_ASKS[0]}" or "{CLOSING_ASKS[1]}"
+   Sign off exactly "Thanks,\\nPragadeeswaran".
+   Last line: "{OPT_OUT}"
    No buzzwords, no em dashes, no 'I hope this finds you well', no 'passionate', no flattery of the company.
-   Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards".
+   Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards",
+   "reaching out", "inquire", "I focus on", "real-world", "current projects", "I would appreciate", "opportunities".
 "cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules,
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names)
@@ -142,8 +185,8 @@ def make(job, kind="posting"):
         problems = []
         email = (res.get("email_body") or "").strip()
         cover = (res.get("cover_note") or "").strip()
-        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140)]
-        problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110)]
+        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140) + _experience_problems(email)]
+        problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110) + _experience_problems(cover)]
         if not email:
             problems.append("email: empty")
         if not problems:
@@ -154,8 +197,9 @@ def make(job, kind="posting"):
     # rewrites: keep only those that pass, otherwise original text
     final_bullets = {}
     for bid, orig in bullets.items():
-        new = (res.get("rewrites") or {}).get(bid)
-        if new and not _invented(new, "") and set(NUM.findall(new)) == set(NUM.findall(orig)):
+        new = None if bid in EXPERIENCE_IDS else (res.get("rewrites") or {}).get(bid)  # experience: always original
+        if (new and not _invented(new, "") and set(NUM.findall(new)) == set(NUM.findall(orig))
+                and _rewrite_ok(new, orig)):
             final_bullets[bid] = new
         else:
             final_bullets[bid] = orig

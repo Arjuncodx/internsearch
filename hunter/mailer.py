@@ -44,7 +44,8 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
             raise SendingLocked("preview mode needs REVIEW_TO secret")
         if not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", to_addr):
             raise SendingLocked("REVIEW_TO is not a valid email")
-        subject = f"[HUNTER PREVIEW -> {real_to}] {subject}"
+        subject = f"[PREVIEW] {subject}"
+        body = f"Real recipient: {real_to}\n\n{body}"
     pw = password(acc)
     if not pw:
         raise SendingLocked(f"no app password for {acc['id']}")

@@ -11,17 +11,18 @@ from reportlab.platypus import HRFlowable, ListFlowable, ListItem, Paragraph, Si
 
 from .common import MASTER
 
-INK = colors.HexColor("#1a1a1a")
-MUTED = colors.HexColor("#555555")
-ACCENT = colors.HexColor("#1f4e79")
+INK = colors.black   # black only: text, headings, rules and links
+MUTED = colors.black
+ACCENT = colors.black
 
 S = {
     "name": ParagraphStyle("name", fontName="Helvetica-Bold", fontSize=19, leading=23, alignment=TA_CENTER, textColor=INK),
     "contact": ParagraphStyle("contact", fontName="Helvetica", fontSize=9.2, leading=13, alignment=TA_CENTER, textColor=MUTED),
-    "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=10.5, leading=13, textColor=ACCENT, spaceBefore=9),
-    "b": ParagraphStyle("b", fontName="Helvetica", fontSize=10, leading=14.2, textColor=INK),
-    "bold": ParagraphStyle("bold", fontName="Helvetica-Bold", fontSize=10, leading=13.5, textColor=INK),
+    "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=10.5, leading=13, textColor=ACCENT, spaceBefore=11),
+    "b": ParagraphStyle("b", fontName="Helvetica", fontSize=10.5, leading=14.4, textColor=INK),
+    "bold": ParagraphStyle("bold", fontName="Helvetica-Bold", fontSize=10.5, leading=13.8, textColor=INK),
     "right": ParagraphStyle("right", fontName="Helvetica", fontSize=9.2, leading=13.5, textColor=MUTED, alignment=2),
+    "url": ParagraphStyle("url", fontName="Helvetica", fontSize=9.5, leading=12.5, textColor=INK),
     "it": ParagraphStyle("it", fontName="Helvetica-Oblique", fontSize=9.2, leading=12.5, textColor=MUTED),
 }
 
@@ -61,9 +62,9 @@ def render(pack, contact_email, path):
     m = MASTER
     f = [Paragraph(m["name"], S["name"]), Spacer(1, 3),
          Paragraph(f"{m['location']} &nbsp;|&nbsp; {m['phone']} &nbsp;|&nbsp; "
-                   f"<link href='mailto:{contact_email}' color='#1f4e79'>{contact_email}</link>", S["contact"]),
-         Paragraph(f"<link href='https://{m['github']}' color='#1f4e79'>{m['github']}</link> &nbsp;|&nbsp; "
-                   f"<link href='https://{m['linkedin']}' color='#1f4e79'>{m['linkedin']}</link>", S["contact"]),
+                   f"<link href='mailto:{contact_email}' color='#000000'>{contact_email}</link>", S["contact"]),
+         Paragraph(f"<link href='https://{m['github']}' color='#000000'>{m['github']}</link> &nbsp;|&nbsp; "
+                   f"<link href='https://{m['linkedin']}' color='#000000'>{m['linkedin']}</link>", S["contact"]),
          Spacer(1, 2)]
 
     f += _section("Education")
@@ -82,9 +83,9 @@ def render(pack, contact_email, path):
     order = pack["bullet_order"]
     for p in m["projects"]:
         title = f"<b>{_esc(p['title'])}</b>"
-        if p.get("link"):
-            title += f" &nbsp;<link href='https://{p['link']}' color='#1f4e79'>[repo]</link>"
         f.append(_row(title, p["dates"]))
+        if p.get("link"):  # repo URL as plain black text under the title
+            f.append(Paragraph(f"<link href='https://{p['link']}' color='#000000'>{_esc(p['link'])}</link>", S["url"]))
         f.append(Paragraph(_esc(p["stack"]) + (f" &nbsp;&middot;&nbsp; <i>{_esc(p['note'])}</i>" if p.get("note") else ""), S["it"]))
         ids = [b for b in order if b in {x["id"] for x in p["bullets"]}]
         f.append(_bullets([pack["bullets"][b] for b in ids]))

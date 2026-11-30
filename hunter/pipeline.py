@@ -4,7 +4,7 @@ import random
 import time
 from datetime import date
 
-from . import contacts, filtering, mailer, pack, report, resume_pdf, scoring
+from . import contacts, filtering, mailer, pack, report, scoring
 from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, env, fake_mode, job_id, log, now_ist, parse_date, today_str
 from .db import meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
@@ -25,7 +25,9 @@ def _past_deadline(stage):
 
 # ---------------------------------------------------------------- expire
 def expire_old(con):
-    """Open jobs whose posting is older than freshness.max_age_days become 'expired' (left out of DIGEST and WhatsApp)."""
+    """Open jobs whose posting is older than freshness.max_age_days become 'expired' (left out of DIGEST and WhatsApp).
+    The cold-email track is retired: any cold job still open is closed."""
+    con.execute("UPDATE jobs SET status='closed' WHERE track='cold' AND status!='closed'")
     n = 0
     for r in con.execute("SELECT id, posted_at FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
         old, why = filtering.too_old(r["posted_at"])
@@ -152,12 +154,31 @@ def score(con):
 
 # ---------------------------------------------------------------- packs
 _SKIP_LOGGED = set()
+RESUMES = ROOT / "profile" / "resumes"
+
+
+def resume_file(acc):
+    """The fixed resume this account always attaches (profile/resumes/resume_<id>.pdf), or None if missing."""
+    f = RESUMES / f"resume_{acc['id']}.pdf"
+    return f if f.exists() else None
+
+
+def _resume_accounts():
+    """Accounts that have their own resume file. Accounts without one never get jobs."""
+    accs = []
+    for a in CONFIG["accounts"]:
+        if resume_file(a):
+            accs.append(a)
+        elif a["id"] + ":resume" not in _SKIP_LOGGED:
+            _SKIP_LOGGED.add(a["id"] + ":resume")
+            log.info("account %s skipped: no profile/resumes/resume_%s.pdf", a["id"], a["id"])
+    return accs
 
 
 def _usable_accounts():
-    """Accounts whose app-password secret exists (logs each skipped account once per run)."""
+    """Accounts with a resume file whose app-password secret exists (logs each skipped account once per run)."""
     usable = []
-    for a in CONFIG["accounts"]:
+    for a in _resume_accounts():
         if mailer.password(a):
             usable.append(a)
         elif a["id"] not in _SKIP_LOGGED:
@@ -169,7 +190,9 @@ def _usable_accounts():
 def _assign_account(con, score_):
     tier = "top" if score_ >= CONFIG["top_score"] else "normal"
     usable = _usable_accounts()
-    pool = usable or CONFIG["accounts"]  # no passwords at all (local/dry run): keep the old behaviour
+    pool = usable or _resume_accounts()  # no passwords at all (local/dry run): any account with a resume file
+    if not pool:
+        raise RuntimeError("no account has a resume file in profile/resumes/")
     accs = ([a for a in pool if a["tier"] == tier]
             or [a for a in pool if a["tier"] == "normal"]  # top tier has no password -> least-loaded normal account
             or pool)
@@ -198,7 +221,7 @@ def write_pack_files(j, p, acc, pdf_rel):
     md = [f"# {j['company']} - {j['title']}", "",
           f"- **Score:** {j['score']}  |  **Location:** {j['location'] or '?'}  |  **Pay:** {j['pay']}  |  **Rounds:** {j['rounds']}",
           f"- **Apply link:** {j['url']}", f"- **Contact:** {j['contact_email'] or 'none found - apply via link'}",
-          f"- **Send from:** {acc['email']}", f"- **Why you fit:** {p['angle']}", f"- **Resume PDF:** `{pdf_rel}` (in run artifacts)", "",
+          f"- **Send from:** {acc['email']}", f"- **Why you fit:** {p['angle']}", f"- **Resume PDF:** `{pdf_rel}` (attached as Pragadeeswaran_Resume.pdf)", "",
           "## Email", f"**Subject:** {p['subject']}", "", "```", p["email"], "```", "",
           "## Portal cover note", "```", p["cover_note"], "```", "", "## Interview prep"]
     for qa in p["interview"]:
@@ -243,14 +266,13 @@ def build_packs(con):
         except Exception as e:
             log.warning("pack failed %s: %s", j["id"], e)
             continue
-        pdf = OUT / "resumes" / f"{today_str()}_{j['id']}.pdf"
-        resume_pdf.render(p, acc["email"], pdf)
-        pack_dir = write_pack_files(j, p, acc, pdf.relative_to(ROOT).as_posix())
+        pack_dir = write_pack_files(j, p, acc, resume_file(acc).relative_to(ROOT).as_posix())
         (OUT / "packs").mkdir(parents=True, exist_ok=True)
         (OUT / "packs" / f"{j['id']}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
         status = "ready" if j["contact_email"] and not p["problems"] else "manual"
-        con.execute("UPDATE jobs SET status=?, contact_email=?, account=?, pack_dir=?, angle=?, gaps=? WHERE id=?",
-                    (status, j["contact_email"], acc["id"], pack_dir, p["angle"], json.dumps(p["gaps"]), j["id"]))
+        con.execute("UPDATE jobs SET status=?, contact_email=?, account=?, pack_dir=?, angle=?, gaps=?, packed_at=? WHERE id=?",
+                    (status, j["contact_email"], acc["id"], pack_dir, p["angle"], json.dumps(p["gaps"]),
+                     now_ist().isoformat(), j["id"]))
         con.commit()
         log.info("pack %s %s -> %s", j["company"], j["title"], status)
 
@@ -286,9 +308,7 @@ def send(con):
                            (acc["id"], quota)).fetchall()
         for j in rows:
             p = json.loads((OUT / "packs" / f"{j['id']}.json").read_text())
-            pdf = OUT / "resumes" / f"{j['pack_dir'].split('/')[1]}_{j['id']}.pdf"
-            if not pdf.exists():  # PDFs aren't committed; rebuild the identical one from the saved pack
-                resume_pdf.render(p, acc["email"], pdf)
+            pdf = resume_file(acc)  # the same fixed resume for every email from this account
             try:
                 mid = mailer.send(acc, j["contact_email"], p["subject"], p["email"], pdf)
             except mailer.SendingLocked as e:

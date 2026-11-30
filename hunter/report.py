@@ -83,41 +83,44 @@ def skill_radar(con, top=10):
 
 
 def build_update(con, since, min_score=70):
-    """Short update with ONLY what is new since `since` (ISO time): strong matches, emails sent, replies.
-    Returns '' when there is nothing new."""
-    strong = con.execute("""SELECT * FROM jobs WHERE score>=? AND scored_at>?
-                            AND status IN ('queued','ready','manual','sent','replied') ORDER BY score DESC LIMIT 15""",
-                         (min_score, since)).fetchall()
-    sent = con.execute("""SELECT e.to_addr, e.preview, e.subject, j.company FROM emails e LEFT JOIN jobs j ON j.id=e.job_id
-                          WHERE e.sent_at>? ORDER BY e.sent_at""", (since,)).fetchall()
+    """Short update with ONLY what is new since `since` (ISO time), in this order:
+    REPLIES, APPLIED (emailed), APPLY MANUALLY (no email found). Returns '' when all three are empty."""
     replies = con.execute("""SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id
                              WHERE r.received_at>? ORDER BY r.received_at""", (since,)).fetchall()
-    if not (strong or sent or replies):
+    applied = con.execute("""SELECT e.account, e.preview, j.company, j.title, j.location, j.pay FROM emails e
+                             JOIN jobs j ON j.id=e.job_id
+                             WHERE e.sent_at>? AND e.kind='initial' AND COALESCE(j.track,'')!='cold'
+                             ORDER BY e.sent_at""", (since,)).fetchall()
+    manual = con.execute("""SELECT * FROM jobs WHERE status='manual' AND COALESCE(track,'')!='cold'
+                            AND COALESCE(packed_at,'')>? ORDER BY score DESC""", (since,)).fetchall()
+    if not (replies or applied or manual):
         return ""
     L = [f"HUNTER update - {now_ist():%d %b %H:%M}"]
-    if strong:
-        L.append("\nNew strong matches:")
-        L += [f"- [{j['score']}] {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | {j['url']}"
-              for j in strong]
-    if sent:
-        L.append("\nEmails sent:")
-        L += [f"- {e['company'] or '?'} -> {e['to_addr']}{' (preview)' if e['preview'] else ''} | {e['subject']}" for e in sent]
     if replies:
-        L.append("\nReplies:")
+        L.append("\nREPLIES")
         L += [f"- {r['company'] or r['from_addr']} ({r['title'] or ''}): {r['kind']} - {r['summary']}" for r in replies]
+    if applied:
+        L.append("\nAPPLIED (emailed)")
+        L += [f"- {e['company']} | {e['title']} | {e['location'] or '?'} | {e['pay'] or '?'} | "
+              f"{e['account']}{' (preview)' if e['preview'] else ''}" for e in applied]
+    if manual:
+        L.append("\nAPPLY MANUALLY (no email found)")
+        L += [f"- {j['score']} | {j['company']} | {j['title']} | {j['pay'] or '?'} | {j['url']}" for j in manual]
     return "\n".join(L)
 
 
 def build_text(con, mode, runs=None):
     day = today_str()
+    nocold = "COALESCE(track,'')!='cold'"  # the cold-email track is retired: never listed
     sent = con.execute("""SELECT j.*, e.account AS acc, e.preview FROM emails e JOIN jobs j ON j.id=e.job_id
-                          WHERE e.day=? AND e.kind='initial'""", (day,)).fetchall()
+                          WHERE e.day=? AND e.kind='initial' AND COALESCE(j.track,'')!='cold'""", (day,)).fetchall()
     replies = con.execute("SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id "
                           "WHERE substr(r.received_at,1,10)=?", (day,)).fetchall()
-    ready = con.execute("SELECT * FROM jobs WHERE status='ready' ORDER BY score DESC LIMIT 15").fetchall()
-    manual = con.execute("SELECT * FROM jobs WHERE status='manual' ORDER BY score DESC LIMIT 10").fetchall()
-    found = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=?", (day,)).fetchone()["n"]
-    matched = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=? AND score>=70", (day,)).fetchone()["n"]
+    ready = con.execute(f"SELECT * FROM jobs WHERE status='ready' AND {nocold} ORDER BY score DESC LIMIT 15").fetchall()
+    manual = con.execute(f"SELECT * FROM jobs WHERE status='manual' AND {nocold} ORDER BY score DESC LIMIT 10").fetchall()
+    found = con.execute(f"SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=? AND {nocold}", (day,)).fetchone()["n"]
+    matched = con.execute(f"SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=? AND score>=70 AND {nocold}",
+                          (day,)).fetchone()["n"]
 
     L = [f"*HUNTER - {now_ist():%d %b %Y}* (mode: {mode})",
          f"Found today: {found} | strong matches: {matched}"]
@@ -146,7 +149,7 @@ def build_text(con, mode, runs=None):
 
 
 def digest(con, mode):
-    rows = con.execute("""SELECT * FROM jobs WHERE status IN ('ready','manual','sent','replied')
+    rows = con.execute("""SELECT * FROM jobs WHERE status IN ('ready','manual','sent','replied') AND COALESCE(track,'')!='cold'
                           ORDER BY CASE status WHEN 'replied' THEN 0 WHEN 'ready' THEN 1 WHEN 'manual' THEN 2 ELSE 3 END,
                           score DESC LIMIT 150""").fetchall()
     L = [f"# Hunter digest - {now_ist():%d %b %Y %H:%M} IST", "",
@@ -163,7 +166,7 @@ def digest(con, mode):
         L += ["", "## Skill-gap radar", "What matched jobs keep asking for that your profile doesn't show. Learn the top ones.", ""]
         L += [f"- **{k}** - {v} jobs" for k, v in radar]
     src = con.execute("""SELECT source, COUNT(*) n, SUM(score>=70 AND status NOT IN ('rejected','expired')) good
-                         FROM jobs GROUP BY source ORDER BY good DESC""").fetchall()
+                         FROM jobs WHERE COALESCE(track,'')!='cold' GROUP BY source ORDER BY good DESC""").fetchall()
     L += ["", "## Sources", "", "| Source | Jobs seen | Strong matches |", "|---|---|---|"]
     L += [f"| {s['source']} | {s['n']} | {s['good'] or 0} |" for s in src]
     (ROOT / "DIGEST.md").write_text("\n".join(L), encoding="utf-8")
@@ -175,5 +178,6 @@ def export_csv(con):
     with open(DATA / "log.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(cols)
-        for r in con.execute(f"SELECT {','.join(cols)} FROM jobs WHERE status!='rejected' ORDER BY found_at DESC"):
+        for r in con.execute(f"SELECT {','.join(cols)} FROM jobs WHERE status!='rejected' AND COALESCE(track,'')!='cold' "
+                             "ORDER BY found_at DESC"):
             w.writerow([r[c] for c in cols])

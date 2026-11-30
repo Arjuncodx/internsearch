@@ -9,3 +9,4 @@ credentials.json
 out/resumes/
 out/whatsapp_*.txt
 *.pdf
+!profile/resumes/*.pdf

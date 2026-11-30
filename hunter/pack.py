@@ -1,5 +1,5 @@
-"""Application pack per job, in ONE LLM call:
-tailored resume plan + email + portal cover note + interview prep + skill gaps.
+"""Application pack per job, in ONE LLM call: email + portal cover note + interview prep + skill gaps.
+The resume is NOT built per job: every email attaches the account's fixed profile/resumes/resume_<id>.pdf.
 Every piece passes a 'no invention' guard against the master profile and the JD."""
 import re
 
@@ -89,7 +89,6 @@ def _bullet_index():
 
 
 # ---------------------------------------------------------------- fact lock
-EXPERIENCE_IDS = {b["id"] for e in MASTER["experience"] for b in e["bullets"]}  # never rewritten
 VOCAB = {t.lower() for t in TECH} | {i.lower() for v in MASTER["skills"].values() for i in v["items"]}
 
 
@@ -101,12 +100,6 @@ def _tech_terms(text):
         if any(c.isupper() for c in tok[1:]) or any(c.isdigit() for c in tok):
             terms.add(tok.lower())
     return terms
-
-
-def _rewrite_ok(new, orig):
-    """A project-bullet rewrite may only use tech terms already in that same original bullet."""
-    o = orig.lower()
-    return all(t in o for t in _tech_terms(new))
 
 
 def _experience_problems(text):
@@ -127,10 +120,71 @@ def _experience_problems(text):
     return probs
 
 
-def build(job, kind="posting", feedback=""):
+# ---------------------------------------------------------------- in-progress projects
+NAME = {p["id"]: p["title"].split(":")[0].strip() for p in MASTER["projects"]}  # geo -> GEO-CASCADIA, iw -> Insightwell
+LEAD = "geo"  # GEO-CASCADIA: finished, always the lead proof
+IN_PROGRESS = [p for p in MASTER["projects"] if p.get("status") == "in_progress"]
+# which kind of role may mention which in-progress project (matched on the job title)
+ROLE_WORDS = {
+    "cw": r"\b(llms?|rag|nlp|natural language|language models?|generative ai|gen ?ai|genai|gpt|chatbots?|conversational ai|agentic)\b",
+    "iw": r"\b(data|analyst|analytics|analysis|ai|artificial intelligence|machine learning|ml|business intelligence|bi|insights?|statistics?|statistical)\b",
+}
+DONE_VERBS = re.compile(r"\b(built|developed|created|deployed|finished)\b", re.I)
+BUILDING = re.compile(r"\bi(?:'m|’m| am) currently building\b", re.I)
+
+
+def allowed_in_progress(job):
+    """Ids of in-progress projects this job may mention: Citewise only for LLM/RAG/NLP roles,
+    Insightwell only for data/AI/analytics roles."""
+    title = (job.get("title") or "").lower()
+    return [p["id"] for p in IN_PROGRESS if p["id"] in ROLE_WORDS and re.search(ROLE_WORDS[p["id"]], title)]
+
+
+def _in_progress_problems(text, allowed):
+    """In-progress projects: at most ONE sentence, only as "I'm currently building ...", never with a 'done' verb
+    (built/developed/created/deployed/finished), and only the projects allowed for this role."""
+    probs = []
+    all_sents = [x for x in re.split(r"(?<=[.!?])\s+|\n+", text or "") if x.strip()]
+    hits = [i for i, x in enumerate(all_sents) if any(NAME[p["id"]].lower() in x.lower() for p in IN_PROGRESS)]
+    sents = [all_sents[i] for i in hits]
+    for i in hits:  # "I'm currently building Citewise. It is deployed on ..." also refers to the project
+        nxt = all_sents[i + 1] if i + 1 < len(all_sents) else ""
+        verb = DONE_VERBS.search(nxt)
+        if verb and re.match(r"\s*(it|this|that)\b", nxt, re.I):
+            probs.append(f"says '{verb.group(0)}' about an in-progress project (sentence after it)")
+    if len(sents) > 1:
+        probs.append(f"in-progress projects appear in {len(sents)} sentences (max 1)")
+    for sent in sents:
+        named = [p["id"] for p in IN_PROGRESS if NAME[p["id"]].lower() in sent.lower()]
+        who = " / ".join(NAME[p] for p in named)
+        probs += [f"mentions {NAME[p]}, which is not allowed for this role" for p in named if p not in allowed]
+        verb = DONE_VERBS.search(sent)
+        if verb:
+            probs.append(f"says '{verb.group(0)}' about {who} (still in progress)")
+        if not BUILDING.search(sent):
+            probs.append(f"{who} must be written as \"I'm currently building ...\"")
+    return probs
+
+
+def _in_progress_rule(allowed):
+    names = [NAME[p["id"]] for p in IN_PROGRESS]
+    if not allowed:
+        return f"Do NOT mention {' or '.join(names)} at all."
+    rule = (f"You MAY add at most ONE sentence about {' or '.join(NAME[a] for a in allowed)} (pick one), written exactly as "
+            "\"I'm currently building ...\". It is NOT finished: never use 'built', 'developed', 'created', 'deployed' or "
+            "'finished' in that sentence, and give it no numbers or results.")
+    others = [NAME[p["id"]] for p in IN_PROGRESS if p["id"] not in allowed]
+    if others:
+        rule += f" Do NOT mention {' or '.join(others)}."
+    return rule
+
+
+def build(job, kind="posting", feedback="", allowed=None):
     bullets = _bullet_index()
     bl = "\n".join(f"{k}: {v}" for k, v in bullets.items())
-    rows = ", ".join(f"{k}={v['label']}" for k, v in MASTER["skills"].items())
+    allowed = allowed_in_progress(job) if allowed is None else allowed
+    status = "\n".join(f"- {NAME[p['id']]}: " + ("IN PROGRESS (not finished)" if p.get("status") == "in_progress" else "FINISHED")
+                       for p in MASTER["projects"])
     ask = ("this posted role" if kind == "posting"
            else "an internship or entry-level role (the company has no public posting; this is a cold enquiry)")
     prompt = f"""TASK: PACK
@@ -143,7 +197,8 @@ CANDIDATE:
 BULLETS (id: text):
 {bl}
 
-SKILL ROW IDS: {rows}
+PROJECT STATUS:
+{status}
 
 JOB ({ask})
 COMPANY: {job['company']}
@@ -153,16 +208,14 @@ DESCRIPTION:
 {(job.get('description') or '')[:6000]}
 
 Return JSON with exactly these keys:
-"bullet_order": bullet ids, most relevant first (all ids),
-"rewrites": {{bullet_id: reworded text}} for at most 3 PROJECT bullets (never {', '.join(sorted(EXPERIENCE_IDS))}), ONLY to mirror the job's wording. Same facts, same numbers, no tools that are not already in that bullet. Omit if not needed.
-"skill_rows": skill row ids to show, most relevant first (3 to 6),
 "angle": one line: the single strongest reason this candidate fits this job,
 "email_subject": short, specific, e.g. "<Role> application - Pragadeeswaran (Data Science, TCE)",
 "email_body": the email. Rules: 70-110 words (max 110). Plain, direct Indian-English student voice, like a real person typed it.
    Start "Hi <first name if known, else 'Hiring Team'>,". Sentence 1: which role/why writing. Then ONE specific requirement from the
-   job and the ONE matching proof from the candidate (with a number). Lead proof: prefer "built and deployed an end-to-end system"
-   or "2.52 m median error on 240 buildings". Use the 0.625 F1 only if the job is specifically about object detection accuracy.
-   Mention the GEO-CASCADIA repo link {MASTER['portfolio_link']} once.
+   job and the ONE matching proof from the candidate (with a number). The lead proof is ALWAYS {NAME[LEAD]} (finished):
+   prefer "built and deployed an end-to-end system" or "2.52 m median error on 240 buildings". Use the 0.625 F1 only if the
+   job is specifically about object detection accuracy. Mention the {NAME[LEAD]} repo link {MASTER['portfolio_link']} once.
+   {_in_progress_rule(allowed)}
    For past jobs use the exact verbs from the bullets ('worked on' for Techknowledgey, 'built a ... model' for Zoho). Never pluralise.
    A sentence about Techknowledgey or Zoho may only name tools/techniques written in that job's own bullet.
    Say the resume is attached. End with exactly one of these asks: "{CLOSING_ASKS[0]}" or "{CLOSING_ASKS[1]}"
@@ -171,7 +224,7 @@ Return JSON with exactly these keys:
    No buzzwords, no em dashes, no 'I hope this finds you well', no 'passionate', no flattery of the company.
    Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards",
    "reaching out", "inquire", "I focus on", "real-world", "current projects", "I would appreciate", "opportunities".
-"cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules,
+"cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules (same lead proof, same in-progress rule),
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names)
 {('PREVIOUS ATTEMPT WAS REJECTED FOR: ' + feedback) if feedback else ''}"""
@@ -181,34 +234,25 @@ Return JSON with exactly these keys:
 def make(job, kind="posting"):
     """Build a pack and run guards (one retry). Returns pack dict with 'problems' list."""
     jd = " ".join(str(job.get(k) or "") for k in ("company", "title", "location", "domain", "contact_email", "description"))
-    bullets = _bullet_index()
+    allowed = allowed_in_progress(job)
     feedback = ""
     for attempt in range(2):
-        res = build(job, kind, feedback)
+        res = build(job, kind, feedback, allowed)
         problems = []
         email = (res.get("email_body") or "").strip()
         cover = (res.get("cover_note") or "").strip()
-        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140) + _experience_problems(email)]
-        problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110) + _experience_problems(cover)]
+        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140) + _experience_problems(email)
+                     + _in_progress_problems(email, allowed)]
+        problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110) + _experience_problems(cover)
+                     + _in_progress_problems(cover, allowed)]
         if not email:
             problems.append("email: empty")
+        elif NAME[LEAD].lower() not in email.lower():
+            problems.append(f"email: lead proof {NAME[LEAD]} missing")
         if not problems:
             break
         feedback = "; ".join(problems)
         log.info("pack retry for %s: %s", job["company"], feedback)
-
-    # rewrites: keep only those that pass, otherwise original text
-    final_bullets = {}
-    for bid, orig in bullets.items():
-        new = None if bid in EXPERIENCE_IDS else (res.get("rewrites") or {}).get(bid)  # experience: always original
-        if (new and not _invented(new, "") and set(NUM.findall(new)) == set(NUM.findall(orig))
-                and _rewrite_ok(new, orig)):
-            final_bullets[bid] = new
-        else:
-            final_bullets[bid] = orig
-    order = [b for b in res.get("bullet_order") or [] if b in bullets]
-    order += [b for b in bullets if b not in order]
-    rows = [r for r in res.get("skill_rows") or [] if r in MASTER["skills"]] or list(MASTER["skills"])[:5]
 
     interview = []
     for qa in res.get("interview_prep") or []:
@@ -219,6 +263,5 @@ def make(job, kind="posting"):
 
     return {"subject": (res.get("email_subject") or f"{job['title']} application - Pragadeeswaran")[:140],
             "email": email, "cover_note": cover, "angle": res.get("angle", ""),
-            "bullets": final_bullets, "bullet_order": order, "skill_rows": rows[:6],
             "interview": interview[:5], "gaps": [g for g in res.get("gaps") or [] if isinstance(g, str)][:8],
             "problems": problems}

@@ -5,8 +5,8 @@
 # dry_run = build everything (resumes, emails, packs, report) but NEVER send anything.
 # preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
 # live    = real sending. Also needs the secret HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
-mode: dry_run
-packs_enabled: false             # false = pack building paused; discovery/scoring/digest/Telegram keep running
+mode: live
+packs_enabled: true              # false = pack building paused; discovery/scoring/digest/Telegram keep running
 preview_per_day: 5
 
 timezone: Asia/Kolkata
@@ -28,14 +28,14 @@ accounts:
     email: pragadeeswarands45@gmail.com
     env_password: GMAIL1_APP_PASSWORD
     tier: normal
-    daily_cap: 25
-    warmup_cap: 10
+    daily_cap: 20
+    warmup_cap: 20
   - id: gmail2
     email: pragadeeswaran200412@gmail.com
     env_password: GMAIL2_APP_PASSWORD
     tier: normal
-    daily_cap: 25
-    warmup_cap: 10
+    daily_cap: 20
+    warmup_cap: 20
 
 warmup_days: 7
 alerts_inbox: gmail2              # inbox where portal job alerts are delivered

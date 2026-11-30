@@ -40,6 +40,9 @@ def connect():
     if "scored_at" not in cols:  # when the job was last scored (for the 2-hourly updates)
         con.execute("ALTER TABLE jobs ADD COLUMN scored_at TEXT DEFAULT ''")
         con.commit()
+    if "packed_at" not in cols:  # when the pack was built (for "new since last update" in the 2-hourly updates)
+        con.execute("ALTER TABLE jobs ADD COLUMN packed_at TEXT DEFAULT ''")
+        con.commit()
     return con
 
 

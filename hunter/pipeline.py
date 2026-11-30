@@ -37,9 +37,28 @@ def expire_old(con):
     return n
 
 
+def refilter_existing(con):
+    """Run today's rule filter on open jobs, so new rules also apply to jobs found before they existed."""
+    notes = {}
+    for r in con.execute("SELECT * FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
+        j = dict(r)
+        j["title"], j["description"] = j.get("title") or "", j.get("description") or ""
+        ok, why = filtering.check(j)
+        if not ok:
+            con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (why, j["id"]))
+            notes[why] = notes.get(why, 0) + 1
+            log.info("re-filter rejected %s | %s: %s", j["company"], j["title"][:70], why)
+    con.commit()
+    if notes:
+        log.info("re-filter: rejected %d existing jobs (%s)", sum(notes.values()),
+                 ", ".join(f"{k}: {v}" for k, v in notes.items()))
+    return sum(notes.values())
+
+
 # ---------------------------------------------------------------- discover
 def discover(con, sources=None):
     expire_old(con)  # start of every run
+    refilter_existing(con)
     fetchers = {"boards": boards.fetch_all, "adzuna": adzuna.fetch_all,
                 "remote": remote.fetch_all, "alerts": alerts.fetch_all}
     found = []

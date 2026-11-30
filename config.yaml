@@ -40,7 +40,7 @@ min_score: 70                     # LLM match score needed to act on a job
 top_score: 85                     # >= this goes to the "top" account
 
 llm:
-  model: gemini-2.5-flash         # change if Google renames models
+  model: auto                     # auto = newest stable Gemini flash model; or a fixed name
   max_calls_per_run: 120
   min_seconds_between_calls: 4.5  # free-tier rate limit safety
 
@@ -107,6 +107,7 @@ adzuna:
   run_hours: [9, 14]              # IST hours to call (free-tier limits)
 
 jsearch:                          # Google Jobs aggregator via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
+  endpoint: "https://jsearch.p.rapidapi.com/search"
   queries: ["data scientist intern india", "data analyst intern india", "machine learning intern",
             "AI engineer fresher india", "GIS analyst", "computer vision intern", "LLM engineer intern",
             "data science internship remote", "machine learning engineer entry level remote"]

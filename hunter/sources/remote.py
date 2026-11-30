@@ -108,11 +108,11 @@ def jsearch():
         return []
     out = []
     for q in cfg["queries"]:
-        r = requests.get("https://jsearch.p.rapidapi.com/search",
+        r = requests.get(cfg.get("endpoint", "https://jsearch.p.rapidapi.com/search"),
                          params={"query": q, "page": 1, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"]},
                          headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
         if r.status_code != 200:
-            log.warning("JSearch '%s' -> %s", q, r.status_code)
+            log.warning("JSearch '%s' -> %s: %s", q, r.status_code, r.text[:300])
             continue
         for j in r.json().get("data", []):
             loc = ", ".join(x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)

@@ -9,10 +9,47 @@ from .common import CONFIG, env, fake_mode, log
 
 _last = 0.0
 _calls = 0
+_model = None  # Gemini model chosen for this run (config "auto", or after a 404)
+_SKIP = ("lite", "image", "tts", "audio", "live", "embedding")
 
 
 class LLMBudgetExceeded(Exception):
     pass
+
+
+def _safe(text, key):
+    """Never let the API key reach a log line."""
+    text = str(text)
+    return text.replace(key, "***") if key else text
+
+
+def _version(name):
+    m = re.search(r"gemini-(\d+(?:\.\d+)*)", name)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def _pick_model(key):
+    """Newest stable Gemini 'flash' model this key can call. Cached for the run."""
+    global _model
+    r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                     params={"key": key, "pageSize": 1000}, timeout=30)
+    if r.status_code != 200:
+        log.warning("Gemini model list %s: %s", r.status_code, _safe(r.text[:300], key))
+        raise RuntimeError(f"Gemini model list failed ({r.status_code})")
+    names = []
+    for m in r.json().get("models", []):
+        name = m.get("name", "").removeprefix("models/")
+        low = name.lower()
+        if ("generateContent" in (m.get("supportedGenerationMethods") or []) and "flash" in low
+                and not any(s in low for s in _SKIP)):
+            names.append(name)
+    if not names:
+        raise RuntimeError("no usable Gemini flash model for this key")
+    # stable (no preview/exp) first, then the highest version number
+    names.sort(key=lambda n: ("preview" not in n.lower() and "exp" not in n.lower(), _version(n)), reverse=True)
+    _model = names[0]
+    log.info("Gemini model: %s", _model)
+    return _model
 
 
 def _fake(prompt):
@@ -57,10 +94,14 @@ def ask_json(prompt, temperature=0.3):
     key = env("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY secret is missing")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cfg['model']}:generateContent"
+    model = _model or cfg["model"]
+    if model == "auto":
+        model = _pick_model(key)
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"}}
+    retried_404 = False
     for attempt in range(5):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         wait = cfg["min_seconds_between_calls"] - (time.time() - _last)
         if wait > 0:
             time.sleep(wait)
@@ -69,14 +110,21 @@ def ask_json(prompt, temperature=0.3):
         try:
             r = requests.post(url, params={"key": key}, json=body, timeout=90)
         except requests.RequestException as e:
-            log.warning("LLM network error: %s", e)
+            log.warning("LLM network error: %s", _safe(e, key))
             time.sleep(10 * (attempt + 1))
             continue
+        if r.status_code == 404 and not retried_404:
+            log.warning("LLM 404 for model %s: %s", model, _safe(r.text[:300], key))
+            retried_404 = True
+            model = _pick_model(key)
+            continue
         if r.status_code in (429, 500, 502, 503):
-            log.warning("LLM %s, backing off", r.status_code)
+            log.warning("LLM %s, backing off: %s", r.status_code, _safe(r.text[:300], key))
             time.sleep(20 * (attempt + 1))
             continue
-        r.raise_for_status()
+        if r.status_code != 200:
+            log.warning("LLM %s: %s", r.status_code, _safe(r.text[:300], key))
+            raise RuntimeError(f"LLM HTTP {r.status_code}")
         try:
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(text)

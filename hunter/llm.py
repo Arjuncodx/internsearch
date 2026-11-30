@@ -25,6 +25,10 @@ class LLMBudgetExceeded(Exception):
     pass
 
 
+class LLMBusy(RuntimeError):
+    """Every model tried was overloaded (5xx) or timed out: worth retrying on a later run."""
+
+
 def _safe(text, key):
     """Never let the API key reach a log line."""
     text = str(text)
@@ -125,7 +129,7 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
         raise LLMBudgetExceeded("no Gemini model left for this run")
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"}}
-    tried = quota = 0
+    tried = quota = busy = 0
     for model in models:
         if (model, kind) not in _announced:
             _announced.add((model, kind))
@@ -143,6 +147,7 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             except requests.RequestException as e:
                 log.warning("LLM %s network error: %s", model, _safe(e, key))
                 _bad.add(model)
+                busy += 1
                 time.sleep(3)
                 break
             if r.status_code != 200:
@@ -151,6 +156,8 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
                     _bad.add(model)
                     if r.status_code == 429 and re.search(r"quota|exceeded", r.text, re.I):
                         quota += 1
+                    if r.status_code in (500, 502, 503, 504):
+                        busy += 1
                     time.sleep(0 if r.status_code == 404 else 3)
                     break
                 _fails_in_row += 1
@@ -170,4 +177,6 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
         raise LLMBudgetExceeded("Gemini quota exceeded on every model tried")
     if _fails_in_row >= 4:
         raise LLMBudgetExceeded("4 LLM calls in a row failed")
+    if tried and busy == tried:
+        raise LLMBusy(f"LLM busy on {', '.join(models)}")
     raise RuntimeError(f"LLM failed on {', '.join(models)}")

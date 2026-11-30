@@ -34,7 +34,10 @@ Return JSON:
  "contact_email": "an email address for applications ONLY if written in the description, else ''",
  "domain": "the company's own website domain if stated or certain (e.g. 'zoho.com'), else ''",
  "onsite_abroad": true if the job requires working on-site outside India,
- "sponsorship": true if it mentions visa sponsorship, relocation support, or that international candidates can apply}}"""
+ "sponsorship": true if it mentions visa sponsorship, relocation support, or that international candidates can apply,
+ "unpaid": true if the posting says unpaid / no stipend / volunteer,
+ "middleman": true if the "company" looks like a job board, staffing/recruitment agency, or reseller rather than the actual employer (e.g. names like "The Elite Job", "Jobs Hub", a vague company with no product),
+ "suspicious": true for scam signs (pay far too high for an intern, asks for fees, no real company info, Telegram/WhatsApp-only contact)}}"""
     res = ask_json(prompt, 0.1)
     s = int(res.get("score") or 0)
     reason = (res.get("reason") or "")[:200]
@@ -43,6 +46,15 @@ Return JSON:
     if res.get("onsite_abroad") and not res.get("sponsorship"):
         s = min(s, 55)
         reason += " (onsite abroad, no sponsorship)"
+    if res.get("unpaid"):
+        s = min(s, 50)
+        reason += " (unpaid)"
+    if res.get("middleman"):
+        s = min(s, 60)
+        reason += " (agency/job board)"
+    if res.get("suspicious"):
+        s = min(s, 20)
+        reason += " (possible scam)"
     return {"score": s, "reason": reason, "pay": res.get("pay") or "not listed",
             "rounds": res.get("rounds") or "not listed",
             "contact_email": (res.get("contact_email") or "").strip().lower(),

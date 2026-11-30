@@ -7,7 +7,7 @@ from datetime import date
 from . import contacts, filtering, mailer, pack, report, resume_pdf, scoring
 from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, env, fake_mode, job_id, log, now_ist, today_str
 from .db import meta_get, meta_set, upsert_job
-from .llm import LLMBudgetExceeded, ask_json
+from .llm import LLMBudgetExceeded, LLMBusy, ask_json
 from .sources import adzuna, alerts, boards, remote
 
 SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "60"))
@@ -150,6 +150,9 @@ def build_packs(con):
             p = pack.make(j, kind=j["track"])
         except LLMBudgetExceeded:
             break
+        except LLMBusy:
+            log.info("pack deferred (models busy), will retry next run: %s %s", j["company"], j["title"])
+            continue  # status stays 'queued'
         except Exception as e:
             log.warning("pack failed %s: %s", j["id"], e)
             continue

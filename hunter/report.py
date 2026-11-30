@@ -37,7 +37,8 @@ def whatsapp(text):
 
 def skill_radar(con, top=10):
     c = Counter()
-    for r in con.execute("SELECT gaps FROM jobs WHERE gaps IS NOT NULL AND gaps != ''"):
+    for r in con.execute("SELECT gaps FROM jobs WHERE gaps IS NOT NULL AND gaps != '' "
+                         "AND status IN ('ready','manual','sent','replied')"):
         for g in json.loads(r["gaps"]):
             c[g.strip().lower()] += 1
     return c.most_common(top)

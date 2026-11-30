@@ -49,8 +49,3 @@ I worked on a RAG-based document-processing pipeline that extracted text and ima
 **Q: What did you build during your internship at Zoho Corporation?**
 
 After studying Transformer architectures, I built a Transformer-based Named Entity Recognition (NER) model covering data preprocessing, training, and evaluation.
-
-
-## Guard warnings (review before sending)
-- cover: sentence about Zoho uses 'rag', which is not in that job's bullet
-- cover: sentence about Zoho uses 'rag-based', which is not in that job's bullet

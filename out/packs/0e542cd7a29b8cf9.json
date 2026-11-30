@@ -50,8 +50,5 @@
   }
  ],
  "gaps": [],
- "problems": [
-  "cover: sentence about Zoho uses 'rag', which is not in that job's bullet",
-  "cover: sentence about Zoho uses 'rag-based', which is not in that job's bullet"
- ]
+ "problems": []
 }

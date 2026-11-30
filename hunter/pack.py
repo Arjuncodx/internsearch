@@ -110,17 +110,20 @@ def _rewrite_ok(new, orig):
 
 
 def _experience_problems(text):
-    """Sentences about a past job may only use tech terms from that job's own bullet (plus its name/role/place)."""
+    """Sentences about past jobs may only use tech terms from the bullets of the job(s) they name (plus name/role/place).
+    A sentence naming several past jobs may use terms from any of them."""
     probs = []
     for sent in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
         low = sent.lower()
-        for e in MASTER["experience"]:
-            if e["company"].split()[0].lower() not in low:
-                continue
-            allowed = " ".join([e["company"], e["role"], e["location"]] + [b["text"] for b in e["bullets"]]).lower()
-            for t in sorted(_tech_terms(sent)):
-                if t not in allowed:
-                    probs.append(f"sentence about {e['company'].split()[0]} uses '{t}', which is not in that job's bullet")
+        named = [e for e in MASTER["experience"] if e["company"].split()[0].lower() in low]
+        if not named:
+            continue
+        allowed = " ".join(part for e in named
+                           for part in [e["company"], e["role"], e["location"]] + [b["text"] for b in e["bullets"]]).lower()
+        who = " / ".join(e["company"].split()[0] for e in named)
+        for t in sorted(_tech_terms(sent)):
+            if t not in allowed:
+                probs.append(f"sentence about {who} uses '{t}', which is not in that job's bullet")
     return probs
 
 

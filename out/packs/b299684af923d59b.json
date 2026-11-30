@@ -1,0 +1,56 @@
+{
+ "subject": "AI & Machine Learning Internship application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team,\n\nI am writing about the AI & Machine Learning Internship position. At Techknowledgey, I worked on a RAG-based document-processing pipeline that extracts text and images to clean retrieval data. I also built and deployed an end-to-end GeoAI system that achieved a 2.52 m median error on 240 buildings, available at https://github.com/coderpragadeeswaran/geo-cascadia. My resume is attached. Are you open to a brief conversation this week to discuss how my background in RAG pipelines and vision models fits your team?\n\nThanks,\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "I am an M.Sc. Data Science student at Thiagarajar College of Engineering. In my internship at Techknowledgey, I built a RAG-based document pipeline to flag extraction mismatches. For my GEO-CASCADIA project, I built and deployed an end-to-end system combining YOLOv8, PaddleOCR, and Amazon Nova Lite VLM, reducing building geolocation error to a 2.52 m median across 240 targets. I have practical experience in computer vision, RAG, and Transformer architectures.",
+ "angle": "Direct experience building RAG pipelines, computer vision cascades, and fine-tuning Transformer/LLM workflows across internship and project roles.",
+ "bullets": {
+  "geo1": "Built an end-to-end system turning Google Street View imagery into a geolocated inventory of buildings, streetlights and poles for city corporations.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM) and cleaned training data with Gemini pre-labelling, reaching a 0.625 weighted F1 score on 150 held-out photos.",
+  "geo3": "Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Worked on a RAG-based document-processing pipeline that extracts text and images from books and flags mismatches against original sources to test and keep retrieval data clean.",
+  "zoho1": "Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures."
+ },
+ "bullet_order": [
+  "tk1",
+  "geo2",
+  "geo1",
+  "zoho1",
+  "geo3",
+  "geo4"
+ ],
+ "skill_rows": [
+  "llm",
+  "cv",
+  "ml",
+  "backend",
+  "data"
+ ],
+ "interview": [
+  {
+   "q": "How did you implement and test your RAG pipeline at Techknowledgey?",
+   "a": "I built a pipeline to extract text and images from books and compared the output directly against the original source documents. By flagging mismatches, I ensured clean and accurate retrieval data before indexation into the system."
+  },
+  {
+   "q": "How did you combine computer vision models with vision-language models in GEO-CASCADIA?",
+   "a": "I built a 3-tier cascade starting with YOLOv8s for object detection, followed by PaddleOCR for text extraction, and Amazon Nova Lite VLM for high-level visual reasoning. This structured workflow allowed each model to process specific assets efficiently."
+  },
+  {
+   "q": "How did you handle data quality and leakage issues during model training?",
+   "a": "While preparing training data for GEO-CASCADIA, I used Gemini API for pre-labelling and discovered duplicate imagery across train and validation splits that inflated early evaluation scores. Resolving this leakage led to a realistic 0.625 weighted F1 score on 150 held-out photos."
+  },
+  {
+   "q": "What experience do you have with Transformer architectures?",
+   "a": "During my internship at Zoho Corporation, I conducted an in-depth study of Transformer architectures and built a Transformer-based Named Entity Recognition (NER) model from scratch, handling data preprocessing, model training, and evaluation."
+  },
+  {
+   "q": "How did you deploy your machine learning models for production use?",
+   "a": "I deployed the GEO-CASCADIA vision and geospatial pipeline on an AWS GPU EC2 instance behind FastAPI, integrating role-based workflows for Commissioner, Zonal, and Field users with ward-level task routing."
+  }
+ ],
+ "gaps": [
+  "AI agents",
+  "fine-tuning LLM embeddings"
+ ],
+ "problems": []
+}

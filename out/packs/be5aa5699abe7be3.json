@@ -1,0 +1,58 @@
+{
+ "subject": "AI Data Analysis Trainee application - Pragadeeswaran (Data Science, TCE)",
+ "email": "Hi Hiring Team, I am writing about the AI Data Analysis Trainee role. I am an Integrated M.Sc. Data Science student at TCE. The job description emphasizes statistical analysis to interpret trends. In my GEO-CASCADIA project, I implemented geodesic triangulation that achieved a 2.52 m median error across 240 buildings, significantly improving upon the 7.25 m baseline. I also developed RAG pipelines at Techknowledgey to perform data quality checks and flag retrieval mismatches. My project code is at https://github.com/coderpragadeeswaran/geo-cascadia. My resume is attached. Are you free for a short call?\n\nThanks,\nPragadeeswaran\n\nIf this isn't the right inbox, just tell me and I won't follow up.",
+ "cover_note": "I am an Integrated M.Sc. Data Science student with skills in SQL, Python, and statistical modeling. My experience includes building end-to-end systems like GEO-CASCADIA, where I reduced location error to a 2.52 m median across 240 buildings. At Techknowledgey, I built pipelines to automate data quality checks for retrieval systems. I am eager to apply these analytical skills to healthcare data at MedTourEasy and support your team in generating actionable insights.",
+ "angle": "Strong background in building end-to-end data pipelines with a focus on data quality and statistical accuracy.",
+ "bullets": {
+  "geo1": "Built an end-to-end system turning imagery into a geolocated inventory, assisting with data modeling and structuring for city corporations.",
+  "geo2": "Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); rebuilt training data with Gemini pre-labelling and caught train/val duplicate leakage inflating early scores; final detector 0.625 weighted F1 on 150 held-out photos.",
+  "geo3": "Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).",
+  "geo4": "Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.",
+  "tk1": "Worked on a RAG-based document-processing pipeline to extract text and images from books and perform data quality checks by flagging mismatches to keep retrieval data clean.",
+  "zoho1": "Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures."
+ },
+ "bullet_order": [
+  "tk1",
+  "geo3",
+  "geo1",
+  "geo2",
+  "geo4",
+  "zoho1"
+ ],
+ "skill_rows": [
+  "data",
+  "ml",
+  "geo",
+  "llm",
+  "backend"
+ ],
+ "interview": [
+  {
+   "q": "How have you handled data quality issues in your projects?",
+   "a": "I rebuilt training data for GEO-CASCADIA after identifying duplicate leakage that inflated early scores. I also built a RAG pipeline at Techknowledgey to flag mismatches and maintain clean retrieval data."
+  },
+  {
+   "q": "Can you explain a time you used statistics to validate your work?",
+   "a": "I validated GEO-CASCADIA by measuring median error against OSM footprints. I achieved a 2.52 m median error on 240 buildings, which was a significant improvement over the 7.25 m baseline."
+  },
+  {
+   "q": "What is your experience with SQL and data modeling?",
+   "a": "I use SQL and PostGIS for geospatial data modeling and geodesic triangulation. I also have experience with PostgreSQL, MongoDB, and Pandas for structuring and cleaning datasets."
+  },
+  {
+   "q": "How would you present complex findings to a non-technical manager?",
+   "a": "I would use visualizations similar to the ward-level task routing dashboards I built for city commissioners. I focus on clear metrics like error rates and inventory counts to communicate performance."
+  },
+  {
+   "q": "Are you familiar with data visualization for reporting?",
+   "a": "Yes, I built ward-level task routing dashboards for city officials in my GEO-CASCADIA project. I also used React to create role-based workflows for Commissioner and Field users to interpret system data."
+  }
+ ],
+ "gaps": [
+  "Power BI",
+  "Tableau",
+  "R",
+  "Healthcare analytics"
+ ],
+ "problems": []
+}

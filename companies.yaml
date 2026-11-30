@@ -5,29 +5,16 @@
 #   lever      -> jobs.lever.co/<slug>
 #   ashby      -> jobs.ashbyhq.com/<slug>
 greenhouse:
-  - postman
   - razorpaysoftwareprivatelimited
-  - phonepe
   - groww
-  - meesho
   - inmobi
-  - sprinklr
   - druva
-  - mindtickle
-  - hevodata
 lever:
   - cred
   - zeta
-  - pixxel
-  - sigmoid
-  - fractal
-  - tredence
-  - mfine
-  - jupiter
 ashby:
   - sarvam
   - atlan
-  - plivo
 
 # Cold-email track: companies with no posting. Saran finds a careers/hr email on
 # their website and sends a short internship enquiry. Add domains here.

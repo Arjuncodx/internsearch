@@ -57,32 +57,36 @@ Return JSON:
  "unpaid": true if the posting says unpaid / no stipend / volunteer,
  "middleman": true if the "company" looks like a job board, staffing/recruitment agency, or reseller rather than the actual employer (e.g. names like "The Elite Job", "Jobs Hub", a vague company with no product),
  "suspicious": true for scam signs (pay far too high for an intern, asks for fees, no real company info, Telegram/WhatsApp-only contact),
- "company_type": one of "ai_company" | "startup" | "product_midsize" | "big_it_services" | "big_tech" | "conglomerate" | "other" (ai_company = AI/ML/data is the core product; startup = roughly under 500 people / funded young company)}}"""
+ "company_type": one of "ai_company" | "startup" | "product_midsize" | "big_it_services" | "big_tech" | "conglomerate" | "other" (ai_company = AI/ML/data is the core product; startup = roughly under 500 people / funded young company),
+ "not_a_job": true for courses, trainings, bootcamps, paid programs, or any listing that charges the candidate}}"""
     res = ask_json(prompt, 0.1)
-    s = int(res.get("score") or 0)
+    s = max(0, min(100, int(res.get("score") or 0)))
     reason = (res.get("reason") or "")[:200]
     ctype = str(res.get("company_type") or "other").strip().lower()
     if ctype not in COMPANY_TYPES:
         ctype = "other"
     if _is_big_it(job["company"]):
         ctype = "big_it_services"
-    s = max(0, min(100, s + _company_adjust(ctype)))  # preference first, so the caps below stay ceilings
+    cap = 100  # ceiling after boosts: the pipeline adds boosts, then applies this
     if not res.get("level_ok", True):
-        s = min(s, 40)
+        cap = min(cap, 40)
     if res.get("onsite_abroad") and not res.get("sponsorship"):
-        s = min(s, 55)
+        cap = min(cap, 55)
         reason += " (onsite abroad, no sponsorship)"
     if res.get("unpaid"):
-        s = min(s, 50)
+        cap = min(cap, 50)
         reason += " (unpaid)"
     if res.get("middleman"):
-        s = min(s, 60)
+        cap = min(cap, 60)
         reason += " (agency/job board)"
     if res.get("suspicious"):
-        s = min(s, 20)
+        cap = min(cap, 20)
         reason += " (possible scam)"
+    if res.get("not_a_job"):
+        cap, reason = 0, "course/paid program, not a job"
     reason += f" [{ctype}]"
-    return {"score": s, "reason": reason, "pay": res.get("pay") or "not listed",
+    return {"score": min(s, cap), "cap": cap, "company_adjust": _company_adjust(ctype), "reason": reason,
+            "pay": res.get("pay") or "not listed",
             "rounds": res.get("rounds") or "not listed",
             "contact_email": (res.get("contact_email") or "").strip().lower(),
             "domain": (res.get("domain") or "").strip().lower().removeprefix("www.")}

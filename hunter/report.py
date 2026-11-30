@@ -82,7 +82,33 @@ def skill_radar(con, top=10):
     return c.most_common(top)
 
 
-def build_text(con, mode):
+def build_update(con, since, min_score=70):
+    """Short update with ONLY what is new since `since` (ISO time): strong matches, emails sent, replies.
+    Returns '' when there is nothing new."""
+    strong = con.execute("""SELECT * FROM jobs WHERE score>=? AND scored_at>?
+                            AND status IN ('queued','ready','manual','sent','replied') ORDER BY score DESC LIMIT 15""",
+                         (min_score, since)).fetchall()
+    sent = con.execute("""SELECT e.to_addr, e.preview, e.subject, j.company FROM emails e LEFT JOIN jobs j ON j.id=e.job_id
+                          WHERE e.sent_at>? ORDER BY e.sent_at""", (since,)).fetchall()
+    replies = con.execute("""SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id
+                             WHERE r.received_at>? ORDER BY r.received_at""", (since,)).fetchall()
+    if not (strong or sent or replies):
+        return ""
+    L = [f"HUNTER update - {now_ist():%d %b %H:%M}"]
+    if strong:
+        L.append("\nNew strong matches:")
+        L += [f"- [{j['score']}] {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | {j['url']}"
+              for j in strong]
+    if sent:
+        L.append("\nEmails sent:")
+        L += [f"- {e['company'] or '?'} -> {e['to_addr']}{' (preview)' if e['preview'] else ''} | {e['subject']}" for e in sent]
+    if replies:
+        L.append("\nReplies:")
+        L += [f"- {r['company'] or r['from_addr']} ({r['title'] or ''}): {r['kind']} - {r['summary']}" for r in replies]
+    return "\n".join(L)
+
+
+def build_text(con, mode, runs=None):
     day = today_str()
     sent = con.execute("""SELECT j.*, e.account AS acc, e.preview FROM emails e JOIN jobs j ON j.id=e.job_id
                           WHERE e.day=? AND e.kind='initial'""", (day,)).fetchall()
@@ -95,6 +121,8 @@ def build_text(con, mode):
 
     L = [f"*HUNTER - {now_ist():%d %b %Y}* (mode: {mode})",
          f"Found today: {found} | strong matches: {matched}"]
+    if runs is not None:
+        L.append(f"Runs today: {runs}")
     if replies:
         L.append("\n*REPLIES*")
         for r in replies:

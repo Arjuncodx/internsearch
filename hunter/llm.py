@@ -174,6 +174,7 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             return res
     _fails_in_row += 1
     if tried and quota == tried:
+        log.info("Gemini daily quota reached; continuing next run")
         raise LLMBudgetExceeded("Gemini quota exceeded on every model tried")
     if _fails_in_row >= 4:
         raise LLMBudgetExceeded("4 LLM calls in a row failed")

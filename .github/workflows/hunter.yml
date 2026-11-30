@@ -3,6 +3,7 @@ name: hunter
 on:
   schedule:
     - cron: "30 3-12 * * *"   # every hour 09:00-18:00 IST (GitHub may delay a few minutes)
+    - cron: "30 14,16 * * *"  # 20:00 and 22:00 IST (evening update + daily summary)
   workflow_dispatch:
     inputs:
       report_now:

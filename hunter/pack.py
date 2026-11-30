@@ -142,7 +142,7 @@ def make(job, kind="posting"):
         problems = []
         email = (res.get("email_body") or "").strip()
         cover = (res.get("cover_note") or "").strip()
-        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 110)]
+        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 140)]
         problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110)]
         if not email:
             problems.append("email: empty")

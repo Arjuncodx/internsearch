@@ -10,7 +10,10 @@ preview_per_day: 5
 
 timezone: Asia/Kolkata
 send_window_hours: [9, 18]        # IST; runs outside this only discover/report
-report_hour: 18                   # WhatsApp report is sent on the run at/after this hour
+report_hour: 18                   # (older setting; the daily summary now uses report.daily_summary_hour)
+report:
+  update_every_hours: 2           # short Telegram update with only new items (strong matches, emails, replies)
+  daily_summary_hour: 22          # full daily summary on the first run at/after this hour (IST)
 
 # Sending accounts. env_* are names of GitHub secrets, not the values.
 accounts:
@@ -41,7 +44,7 @@ top_score: 85                     # >= this goes to the "top" account
 
 llm:
   model: auto                     # auto = newest stable Gemini flash model; or a fixed name
-  max_calls_per_run: 120
+  max_calls_per_run: 40           # Gemini free tier
   min_seconds_between_calls: 4.5  # free-tier rate limit safety
 
 roles:

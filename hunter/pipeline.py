@@ -5,13 +5,13 @@ import time
 from datetime import date
 
 from . import contacts, filtering, mailer, pack, report, resume_pdf, scoring
-from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, env, fake_mode, job_id, log, now_ist, today_str
+from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, env, fake_mode, job_id, log, now_ist, parse_date, today_str
 from .db import meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
 from .sources import adzuna, alerts, boards, remote
 
-SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "60"))
-PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "15"))
+SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "20"))
+PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "4"))
 COLD_PACKS_PER_RUN = 5
 RUN_DEADLINE = time.time() + 25 * 60  # score() and build_packs() start no new job after this
 
@@ -129,18 +129,21 @@ def score(con):
         except Exception as e:
             log.warning("score failed %s: %s", j["id"], e)
             continue
-        total = min(100, s["score"] + filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"]))
-        if j["track"] == "cold":
-            total = max(total, CONFIG["min_score"])  # cold targets were hand-picked
+        if j["track"] == "cold":  # hand-picked companies: no boosts, between min_score and 80
+            total = min(80, max(s["score"], CONFIG["min_score"]))
+        else:  # location + freshness + company type together add at most +10; final score at most 95
+            boost = min(10, filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"])
+                        + s.get("company_adjust", 0))
+            total = max(0, min(95, s["score"] + boost, s.get("cap", 100)))
         if again:  # keep the job's place in the flow; only drop it if it no longer qualifies
             status = "scored" if total < CONFIG["min_score"] else j["status"]
             log.info("rescored %s | %s: %s -> %s (%s)", j["company"], j["title"][:60], j["score"], total, s["reason"])
             rescored += 1
         else:
             status = "queued" if total >= CONFIG["min_score"] else "scored"
-        con.execute("""UPDATE jobs SET score=?, reason=?, pay=?, rounds=?, status=?, score_version=?,
+        con.execute("""UPDATE jobs SET score=?, reason=?, pay=?, rounds=?, status=?, score_version=?, scored_at=?,
                        contact_email=COALESCE(NULLIF(contact_email,''),?), domain=COALESCE(NULLIF(domain,''),?) WHERE id=?""",
-                    (total, s["reason"], s["pay"], s["rounds"], status, scoring.SCORING_VERSION,
+                    (total, s["reason"], s["pay"], s["rounds"], status, scoring.SCORING_VERSION, now_ist().isoformat(),
                      s["contact_email"], s["domain"], j["id"]))
         n += 1
     con.commit()
@@ -148,13 +151,45 @@ def score(con):
 
 
 # ---------------------------------------------------------------- packs
+_SKIP_LOGGED = set()
+
+
+def _usable_accounts():
+    """Accounts whose app-password secret exists (logs each skipped account once per run)."""
+    usable = []
+    for a in CONFIG["accounts"]:
+        if mailer.password(a):
+            usable.append(a)
+        elif a["id"] not in _SKIP_LOGGED:
+            _SKIP_LOGGED.add(a["id"])
+            log.info("account %s skipped: no password", a["id"])
+    return usable
+
+
 def _assign_account(con, score_):
     tier = "top" if score_ >= CONFIG["top_score"] else "normal"
-    accs = [a for a in CONFIG["accounts"] if a["tier"] == tier] or CONFIG["accounts"]
+    usable = _usable_accounts()
+    pool = usable or CONFIG["accounts"]  # no passwords at all (local/dry run): keep the old behaviour
+    accs = ([a for a in pool if a["tier"] == tier]
+            or [a for a in pool if a["tier"] == "normal"]  # top tier has no password -> least-loaded normal account
+            or pool)
     # least-loaded account of the tier among ready+sent jobs
     load = {a["id"]: con.execute("SELECT COUNT(*) n FROM jobs WHERE account=? AND status IN ('ready','sent')",
                                  (a["id"],)).fetchone()["n"] for a in accs}
     return min(accs, key=lambda a: load[a["id"]])
+
+
+def _reassign_ready(con):
+    """Move 'ready' jobs off accounts that have no password, so they can still be sent."""
+    usable = {a["id"] for a in _usable_accounts()}
+    if not usable:
+        return
+    for j in con.execute("SELECT id, score, account FROM jobs WHERE status='ready'").fetchall():
+        if j["account"] not in usable:
+            acc = _assign_account(con, j["score"] or 0)
+            con.execute("UPDATE jobs SET account=? WHERE id=?", (acc["id"], j["id"]))
+            log.info("job %s moved from account %s to %s", j["id"], j["account"], acc["id"])
+    con.commit()
 
 
 def write_pack_files(j, p, acc, pdf_rel):
@@ -239,9 +274,8 @@ def send(con):
     if not lo <= h < hi:
         return
     runs_left = max(1, hi - h)
-    for acc in CONFIG["accounts"]:
-        if not mailer.password(acc):
-            continue
+    _reassign_ready(con)
+    for acc in _usable_accounts():
         cap = CONFIG["preview_per_day"] if mode == "preview" else _cap(con, acc)
         left = cap - _sent_today(con, acc["id"])
         quota = math.ceil(left / runs_left) if left > 0 else 0
@@ -260,6 +294,8 @@ def send(con):
             except Exception as e:
                 log.warning("send failed %s: %s", j["id"], e)
                 continue
+            log.info("sent (%s) %s -> %s | %s", mode, acc["email"],
+                     f"REVIEW_TO (for {j['contact_email']})" if mode == "preview" else j["contact_email"], p["subject"])
             con.execute("""INSERT INTO emails(job_id,account,to_addr,subject,body,resume_file,kind,preview,sent_at,day,message_id)
                            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                         (j["id"], acc["id"], j["contact_email"], p["subject"], p["email"], str(pdf), "initial",
@@ -339,9 +375,28 @@ def daily_report(con, force=False):
     mode = mailer.sending_mode()
     report.digest(con, mode)
     report.export_csv(con)
-    if not force and (now_ist().hour < CONFIG["report_hour"] or meta_get(con, "reported") == today_str()):
+    rcfg = CONFIG.get("report") or {}
+    now = now_ist()
+    runs = int(meta_get(con, f"runs_{today_str()}") or 0) + 1
+    meta_set(con, f"runs_{today_str()}", runs)
+
+    # short Telegram update every ~2 h, only with items new since the last update (nothing sent if none)
+    last = parse_date(meta_get(con, "last_update_at"))
+    every_min = rcfg.get("update_every_hours", 2) * 60 - 10
+    if last is None or (now - last).total_seconds() / 60 >= every_min:
+        since = last.isoformat() if last else now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        update = report.build_update(con, since, CONFIG["min_score"])
+        if update:
+            report.telegram(update)
+        else:
+            log.info("no new items since %s, no update sent", since[:16])
+        meta_set(con, "last_update_at", now.isoformat())
+
+    # full daily summary once, on the first run at/after daily_summary_hour (--report-now forces it)
+    summary_hour = rcfg.get("daily_summary_hour", CONFIG.get("report_hour", 22))
+    if not force and (now.hour < summary_hour or meta_get(con, "reported") == today_str()):
         return None
-    text = report.build_text(con, mode)
+    text = report.build_text(con, mode, runs)
     (OUT).mkdir(exist_ok=True)
     (OUT / f"whatsapp_{today_str()}.txt").write_text(text, encoding="utf-8")
     report.telegram(text)   # each one sends only if its secrets exist

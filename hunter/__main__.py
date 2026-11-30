@@ -8,7 +8,7 @@
 * sending only happens when config mode is preview/live (default dry_run never sends)."""
 import sys
 
-from . import pipeline
+from . import llm, pipeline
 from .common import ROOT, log
 from .db import connect
 from .mailer import sending_mode
@@ -18,6 +18,7 @@ from .sources import boards
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
     con = connect()
+    llm.use_db(con)  # paid-key daily call counter lives in the meta table
     log.info("Hunter %s | mode=%s", cmd, sending_mode())
     if cmd == "run":
         pipeline.discover(con)

@@ -41,6 +41,7 @@ jobs:
           HUNTER_SKIP_JSEARCH: ${{ inputs.quick && '1' || '' }}
           HUNTER_RESCORE_FIRST: ${{ inputs.quick && '1' || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_PAID: ${{ secrets.GEMINI_API_KEY_PAID }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

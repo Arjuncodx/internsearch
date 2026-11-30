@@ -8,13 +8,18 @@ import time
 
 import requests
 
-from .common import CONFIG, env, fake_mode, log
+from .common import CONFIG, env, fake_mode, log, today_str
+from .db import connect, meta_get, meta_set
 
 _last = 0.0
 _calls = 0
-_models = None            # ListModels result, cached for the run
-_bad = set()              # models that failed (503/429/404/timeout) during this run
-_announced = set()        # (model, kind) already logged
+_KEYS = {"free": "GEMINI_API_KEY", "paid": "GEMINI_API_KEY_PAID"}  # free first; paid only after free is used up
+PAID_DAILY_CAP = 80       # paid-key calls per day (meta counter paid_calls_<date>)
+_key_name = "free"        # key in use for the rest of the run
+_db = None                # pipeline's DB connection (for the paid-call counter)
+_models = {}              # key name -> ListModels result, cached for the run
+_bad = {"free": set(), "paid": set()}  # per key: models that failed (503/429/402/404/timeout) during this run
+_announced = set()        # (model, kind) and key names already logged
 _fails_in_row = 0         # consecutive calls that failed on every model tried
 _TIMEOUT = 45
 _EXCLUDE = ("image", "tts", "audio", "live", "embedding")
@@ -29,6 +34,31 @@ class LLMBusy(RuntimeError):
     """Every model tried was overloaded (5xx) or timed out: worth retrying on a later run."""
 
 
+class _KeyExhausted(Exception):
+    """Every model tried with the current key returned 429 quota/exceeded or 402."""
+
+
+def use_db(con):
+    """Share the pipeline's DB connection, so the paid-call counter doesn't open a second writer."""
+    global _db
+    _db = con
+
+
+def _meta_con():
+    global _db
+    if _db is None:
+        _db = connect()
+    return _db
+
+
+def _paid_used():
+    return int(meta_get(_meta_con(), f"paid_calls_{today_str()}") or 0)
+
+
+def _count_paid_call():
+    meta_set(_meta_con(), f"paid_calls_{today_str()}", _paid_used() + 1)
+
+
 def _safe(text, key):
     """Never let the API key reach a log line."""
     text = str(text)
@@ -41,14 +71,15 @@ def _version(name):
 
 
 def _list_models(key):
-    """All Gemini flash models this key can call with generateContent (cached for the run)."""
-    global _models
-    if _models is not None:
-        return _models
+    """All Gemini flash models this key can call with generateContent (cached per key for the run)."""
+    if _key_name in _models:
+        return _models[_key_name]
     r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
                      params={"key": key, "pageSize": 1000}, timeout=30)
     if r.status_code != 200:
         log.warning("Gemini model list %s: %s", r.status_code, _safe(r.text[:300], key))
+        if r.status_code == 402 or (r.status_code == 429 and re.search(r"quota|exceeded", r.text, re.I)):
+            raise _KeyExhausted()
         raise RuntimeError(f"Gemini model list failed ({r.status_code})")
     names = []
     for m in r.json().get("models", []):
@@ -59,7 +90,7 @@ def _list_models(key):
             names.append(name)
     if not names:
         raise RuntimeError("no usable Gemini flash model for this key")
-    _models = names
+    _models[_key_name] = names
     return names
 
 
@@ -77,7 +108,7 @@ def _candidates(key, kind):
     fixed = CONFIG["llm"].get("model", "auto")
     if fixed and fixed != "auto":
         names = [fixed] + [n for n in names if n != fixed]
-    return [n for n in names if n not in _bad]
+    return [n for n in names if n not in _bad[_key_name]]
 
 
 def _fake(prompt):
@@ -113,17 +144,38 @@ def _fake(prompt):
 
 def ask_json(prompt, temperature=0.3, kind="fast"):
     """Send a prompt, get parsed JSON back. kind="fast" (scoring, alerts) or "quality" (packs).
-    Falls through to the next model on 503/429/404/timeout; raises LLMBudgetExceeded when the quota is gone
-    on every model tried or after 4 failed calls in a row."""
-    global _last, _calls, _fails_in_row
+    Uses GEMINI_API_KEY (free) first. When every model tried with it returns 429 quota/exceeded or 402, the rest
+    of the run uses GEMINI_API_KEY_PAID (if set), capped at PAID_DAILY_CAP calls per day.
+    Falls through to the next model on 503/429/402/404/timeout; raises LLMBudgetExceeded when the quota is gone
+    on every model tried (and no paid key is left), the paid cap is hit, or after 4 failed calls in a row."""
+    global _key_name
     if fake_mode():
         return _fake(prompt)
+    if _key_name == "free" and not env(_KEYS["free"]) and env(_KEYS["paid"]):
+        _key_name = "paid"
+    while True:
+        if _key_name not in _announced:
+            _announced.add(_key_name)
+            log.info("key: %s", _key_name)
+        try:
+            return _ask(prompt, temperature, kind)
+        except _KeyExhausted:
+            if _key_name == "free" and env(_KEYS["paid"]):
+                log.info("free key quota used up on every model tried, switching to the paid key")
+                _key_name = "paid"
+                continue
+            log.info("Gemini daily quota reached; continuing next run")
+            raise LLMBudgetExceeded(f"Gemini quota exceeded on every model tried ({_key_name} key)")
+
+
+def _ask(prompt, temperature, kind):
+    global _last, _calls, _fails_in_row
     cfg = CONFIG["llm"]
     if _calls >= cfg["max_calls_per_run"]:
         raise LLMBudgetExceeded()
-    key = env("GEMINI_API_KEY")
+    key = env(_KEYS[_key_name])
     if not key:
-        raise RuntimeError("GEMINI_API_KEY secret is missing")
+        raise RuntimeError(f"{_KEYS[_key_name]} secret is missing")
     models = _candidates(key, kind)[:_MODELS_PER_CALL]
     if not models:
         raise LLMBudgetExceeded("no Gemini model left for this run")
@@ -140,25 +192,30 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             wait = cfg["min_seconds_between_calls"] - (time.time() - _last)
             if wait > 0:
                 time.sleep(wait)
+            if _key_name == "paid":
+                if _paid_used() >= PAID_DAILY_CAP:
+                    log.info("paid key: daily cap of %d calls reached; continuing tomorrow", PAID_DAILY_CAP)
+                    raise LLMBudgetExceeded(f"paid key daily cap ({PAID_DAILY_CAP}) reached")
+                _count_paid_call()
             _last = time.time()
             _calls += 1
             try:
                 r = requests.post(url, params={"key": key}, json=body, timeout=_TIMEOUT)
             except requests.RequestException as e:
                 log.warning("LLM %s network error: %s", model, _safe(e, key))
-                _bad.add(model)
+                _bad[_key_name].add(model)
                 busy += 1
                 time.sleep(3)
                 break
             if r.status_code != 200:
                 log.warning("LLM %s %s: %s", model, r.status_code, _safe(r.text[:300], key))
-                if r.status_code in (404, 429, 500, 502, 503, 504):
-                    _bad.add(model)
-                    if r.status_code == 429 and re.search(r"quota|exceeded", r.text, re.I):
+                if r.status_code in (402, 404, 429, 500, 502, 503, 504):
+                    _bad[_key_name].add(model)
+                    if r.status_code == 402 or (r.status_code == 429 and re.search(r"quota|exceeded", r.text, re.I)):
                         quota += 1
                     if r.status_code in (500, 502, 503, 504):
                         busy += 1
-                    time.sleep(0 if r.status_code == 404 else 3)
+                    time.sleep(0 if r.status_code in (402, 404) else 3)
                     break
                 _fails_in_row += 1
                 raise RuntimeError(f"LLM HTTP {r.status_code}")
@@ -174,8 +231,7 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             return res
     _fails_in_row += 1
     if tried and quota == tried:
-        log.info("Gemini daily quota reached; continuing next run")
-        raise LLMBudgetExceeded("Gemini quota exceeded on every model tried")
+        raise _KeyExhausted()
     if _fails_in_row >= 4:
         raise LLMBudgetExceeded("4 LLM calls in a row failed")
     if tried and busy == tried:

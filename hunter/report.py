@@ -7,8 +7,13 @@ from urllib.parse import quote
 
 import requests
 
-from .common import DATA, ROOT, env, log, now_ist, today_str
+from .common import CONFIG, DATA, ROOT, env, log, now_ist, today_str
 from .filtering import posted_label, region
+
+
+def sender(acc_id):
+    """Sending email address for an account id (shown in reports instead of the id)."""
+    return next((a["email"] for a in CONFIG["accounts"] if a["id"] == acc_id), acc_id or "?")
 
 
 def whatsapp(text):
@@ -87,10 +92,10 @@ def build_update(con, since, min_score=70):
     REPLIES, APPLIED (emailed), APPLY MANUALLY (no email found). Returns '' when all three are empty."""
     replies = con.execute("""SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id
                              WHERE r.received_at>? ORDER BY r.received_at""", (since,)).fetchall()
-    applied = con.execute("""SELECT e.account, e.preview, j.company, j.title, j.location, j.pay FROM emails e
+    applied = con.execute("""SELECT e.account, j.company, j.title, j.location, j.pay FROM emails e
                              JOIN jobs j ON j.id=e.job_id
-                             WHERE e.sent_at>? AND e.kind='initial' AND COALESCE(j.track,'')!='cold'
-                             ORDER BY e.sent_at""", (since,)).fetchall()
+                             WHERE e.sent_at>? AND e.kind='initial' AND COALESCE(e.preview,0)=0
+                             AND COALESCE(j.track,'')!='cold' ORDER BY e.sent_at""", (since,)).fetchall()
     manual = con.execute("""SELECT * FROM jobs WHERE status='manual' AND COALESCE(track,'')!='cold'
                             AND COALESCE(packed_at,'')>? ORDER BY score DESC""", (since,)).fetchall()
     if not (replies or applied or manual):
@@ -101,8 +106,8 @@ def build_update(con, since, min_score=70):
         L += [f"- {r['company'] or r['from_addr']} ({r['title'] or ''}): {r['kind']} - {r['summary']}" for r in replies]
     if applied:
         L.append("\nAPPLIED (emailed)")
-        L += [f"- {e['company']} | {e['title']} | {e['location'] or '?'} | {e['pay'] or '?'} | "
-              f"{e['account']}{' (preview)' if e['preview'] else ''}" for e in applied]
+        L += [f"- {e['company']} | {e['title']} | {e['location'] or '?'} | {e['pay'] or '?'} | via {sender(e['account'])}"
+              for e in applied]
     if manual:
         L.append("\nAPPLY MANUALLY (no email found)")
         L += [f"- {j['score']} | {j['company']} | {j['title']} | {j['pay'] or '?'} | {j['url']}" for j in manual]
@@ -112,8 +117,9 @@ def build_update(con, since, min_score=70):
 def build_text(con, mode, runs=None):
     day = today_str()
     nocold = "COALESCE(track,'')!='cold'"  # the cold-email track is retired: never listed
-    sent = con.execute("""SELECT j.*, e.account AS acc, e.preview FROM emails e JOIN jobs j ON j.id=e.job_id
-                          WHERE e.day=? AND e.kind='initial' AND COALESCE(j.track,'')!='cold'""", (day,)).fetchall()
+    sent = con.execute("""SELECT j.*, e.account AS acc FROM emails e JOIN jobs j ON j.id=e.job_id
+                          WHERE e.day=? AND e.kind='initial' AND COALESCE(e.preview,0)=0
+                          AND COALESCE(j.track,'')!='cold'""", (day,)).fetchall()
     replies = con.execute("SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id "
                           "WHERE substr(r.received_at,1,10)=?", (day,)).fetchall()
     ready = con.execute(f"SELECT * FROM jobs WHERE status='ready' AND {nocold} ORDER BY score DESC LIMIT 15").fetchall()
@@ -131,9 +137,10 @@ def build_text(con, mode, runs=None):
         for r in replies:
             L.append(f"- {r['company'] or r['from_addr']} ({r['title'] or ''}): {r['kind']} - {r['summary']}")
     if sent:
-        L.append("\n*SENT TODAY*" + (" (previews to you)" if mode == "preview" else ""))
+        L.append("\n*SENT TODAY*")  # real applications only; preview emails are never listed here
         for j in sent:
-            L.append(f"- {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | rounds: {j['rounds']} | via {j['acc']}")
+            L.append(f"- {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | rounds: {j['rounds']} "
+                     f"| via {sender(j['acc'])}")
     if ready and mode == "dry_run":
         L.append("\n*READY (would be emailed in live mode)*")
         for j in ready:

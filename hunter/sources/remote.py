@@ -132,10 +132,17 @@ def jsearch():
     base = cfg.get("base", "https://jsearch.p.rapidapi.com")
 
     def get(path, q, country):
-        return requests.get(base + path,
-                            params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
-                                    "country": country, "language": "en"},
-                            headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
+        for attempt in range(2):  # a timed-out query is retried once
+            try:
+                return requests.get(base + path,
+                                    params={"query": q, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"],
+                                            "country": country, "language": "en"},
+                                    headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"},
+                                    timeout=60)
+            except requests.Timeout:
+                if attempt:
+                    raise
+                log.info("JSearch '%s' (%s) timed out, retrying once", q, country)
 
     paths = list(cfg.get("paths") or ["/search"])
     saved = _jsearch_saved_path()
@@ -146,46 +153,50 @@ def jsearch():
     out = []
     for item in cfg["queries"]:
         q, country = item["q"], item["country"]
-        if path is None:  # first query: find the first path that isn't a 404
-            misses = []
-            for p in paths:
-                r = get(p, q, country)
-                if r.status_code != 404:
-                    path = p
-                    break
-                misses.append((p, r.text[:300]))
-            if path is None:
-                for p, body in misses:
-                    log.warning("JSearch %s -> 404: %s", p, body)
-                log.warning("JSearch: no working path, skipping JSearch")
-                return []
-            log.info("JSearch path: %s", path)
-            if path != saved:
-                _jsearch_save_path(path)
-        else:
-            r = get(path, q, country)
-        if r.status_code != 200:
-            log.warning("JSearch '%s' (%s) -> %s: %s", q, country, r.status_code, r.text[:300])
+        try:  # one failing query only skips that query
+            if path is None:  # first query: find the first path that isn't a 404
+                misses = []
+                for p in paths:
+                    r = get(p, q, country)
+                    if r.status_code != 404:
+                        path = p
+                        break
+                    misses.append((p, r.text[:300]))
+                if path is None:
+                    for p, body in misses:
+                        log.warning("JSearch %s -> 404: %s", p, body)
+                    log.warning("JSearch: no working path, skipping JSearch")
+                    return []
+                log.info("JSearch path: %s", path)
+                if path != saved:
+                    _jsearch_save_path(path)
+            else:
+                r = get(path, q, country)
+            if r.status_code != 200:
+                log.warning("JSearch '%s' (%s) -> %s: %s", q, country, r.status_code, r.text[:300])
+                continue
+            payload = r.json().get("data")
+            jobs = payload.get("jobs", []) if isinstance(payload, dict) else (payload or [])
+            for j in jobs:
+                loc = j.get("job_location") or ", ".join(
+                    x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)
+                if j.get("job_is_remote"):
+                    loc += " (Remote)"
+                desc = j.get("job_description") or ""
+                if j.get("job_salary_string"):
+                    desc += f"\nSalary: {j['job_salary_string']}"
+                elif j.get("job_min_salary"):
+                    desc += f"\nSalary: {j['job_min_salary']}-{j.get('job_max_salary')} {j.get('job_salary_currency') or ''} per {j.get('job_salary_period') or ''}"
+                dom = ""
+                if j.get("employer_website"):
+                    dom = re.sub(r"^https?://(www\.)?", "", j["employer_website"]).split("/")[0]
+                job = _job(f"jsearch:{j.get('job_publisher', '')}", j.get("employer_name"), j.get("job_title"), loc,
+                           j.get("job_apply_link"), desc, j.get("job_posted_at_datetime_utc"))
+                job["domain"] = dom
+                out.append(job)
+        except Exception as e:
+            log.warning("JSearch '%s' (%s) failed: %s", q, country, e)
             continue
-        payload = r.json().get("data")
-        jobs = payload.get("jobs", []) if isinstance(payload, dict) else (payload or [])
-        for j in jobs:
-            loc = j.get("job_location") or ", ".join(
-                x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)
-            if j.get("job_is_remote"):
-                loc += " (Remote)"
-            desc = j.get("job_description") or ""
-            if j.get("job_salary_string"):
-                desc += f"\nSalary: {j['job_salary_string']}"
-            elif j.get("job_min_salary"):
-                desc += f"\nSalary: {j['job_min_salary']}-{j.get('job_max_salary')} {j.get('job_salary_currency') or ''} per {j.get('job_salary_period') or ''}"
-            dom = ""
-            if j.get("employer_website"):
-                dom = re.sub(r"^https?://(www\.)?", "", j["employer_website"]).split("/")[0]
-            job = _job(f"jsearch:{j.get('job_publisher', '')}", j.get("employer_name"), j.get("job_title"), loc,
-                       j.get("job_apply_link"), desc, j.get("job_posted_at_datetime_utc"))
-            job["domain"] = dom
-            out.append(job)
     return out
 
 

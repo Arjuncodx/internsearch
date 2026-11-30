@@ -85,6 +85,13 @@ roles:
 levels:
   prefer: [intern, internship, trainee, fresher, graduate, entry level, junior, "0-1", "0-2", associate]
 
+company_preference:              # startups + AI companies first, big IT services last (added to the match score)
+  boost: {ai_company: 10, startup: 8, product_midsize: 3}
+  penalty: {big_it_services: -25, big_tech: -10, conglomerate: -15}
+  big_it_names: [tcs, tata consultancy, infosys, wipro, cognizant, hcl, accenture, capgemini, tech mahindra, ltimindtree,
+                 mindtree, zoho, ibm, deloitte, ey, kpmg, pwc, genpact, mphasis, hexaware, persistent, cgi, dxc, virtusa,
+                 ust global, l&t technology, birlasoft, coforge, sonata, zensar, mastek, syntel, igate, oracle, sap]
+
 freshness:
   max_age_days: 7                 # older postings are rejected / expired
   boost_days: 2                   # +5 score if posted within this many days

@@ -33,6 +33,10 @@ def connect():
     con = sqlite3.connect(DATA / "hunter.db")
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
+    if "score_version" not in cols:  # scoring rules version; existing rows count as version 1
+        con.execute("ALTER TABLE jobs ADD COLUMN score_version INTEGER DEFAULT 1")
+        con.commit()
     return con
 
 

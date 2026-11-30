@@ -81,11 +81,17 @@ def discover(con, sources=None):
 
 # ---------------------------------------------------------------- score
 def score(con):
+    """Score 'new' jobs, then re-score older-version scores (highest first), all within HUNTER_MAX_SCORE."""
     rows = con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (SCORE_PER_RUN,)).fetchall()
-    n = 0
-    for j in rows:
+    left = SCORE_PER_RUN - len(rows)
+    redo = con.execute("""SELECT * FROM jobs WHERE status IN ('scored','queued','ready','manual')
+                          AND COALESCE(score_version,1) < ? ORDER BY score DESC LIMIT ?""",
+                       (scoring.SCORING_VERSION, max(0, left))).fetchall() if left > 0 else []
+    n = rescored = 0
+    for j in list(rows) + list(redo):
         if _past_deadline("scoring"):
             break
+        again = j["status"] != "new"
         try:
             s = scoring.score(dict(j))
         except LLMBudgetExceeded:
@@ -96,13 +102,19 @@ def score(con):
         total = min(100, s["score"] + filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"]))
         if j["track"] == "cold":
             total = max(total, CONFIG["min_score"])  # cold targets were hand-picked
-        status = "queued" if total >= CONFIG["min_score"] else "scored"
-        con.execute("""UPDATE jobs SET score=?, reason=?, pay=?, rounds=?, status=?,
+        if again:  # keep the job's place in the flow; only drop it if it no longer qualifies
+            status = "scored" if total < CONFIG["min_score"] else j["status"]
+            log.info("rescored %s | %s: %s -> %s (%s)", j["company"], j["title"][:60], j["score"], total, s["reason"])
+            rescored += 1
+        else:
+            status = "queued" if total >= CONFIG["min_score"] else "scored"
+        con.execute("""UPDATE jobs SET score=?, reason=?, pay=?, rounds=?, status=?, score_version=?,
                        contact_email=COALESCE(NULLIF(contact_email,''),?), domain=COALESCE(NULLIF(domain,''),?) WHERE id=?""",
-                    (total, s["reason"], s["pay"], s["rounds"], status, s["contact_email"], s["domain"], j["id"]))
+                    (total, s["reason"], s["pay"], s["rounds"], status, scoring.SCORING_VERSION,
+                     s["contact_email"], s["domain"], j["id"]))
         n += 1
     con.commit()
-    log.info("scored %d", n)
+    log.info("scored %d (%d re-scored)", n, rescored)
 
 
 # ---------------------------------------------------------------- packs

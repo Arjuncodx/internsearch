@@ -4,6 +4,16 @@ import re
 from .common import CONFIG, age_days
 
 EXP = re.compile(r"(\d+)\s*\+?\s*(?:-|to)?\s*\d*\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:\w+\s+){0,3}experience", re.I)
+COUNT_LISTING = re.compile(r"\b\d+\s+.*\b(jobs|vacancies|openings)\b", re.I)
+MONTH_YEAR = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}\b", re.I)
+
+
+def listing_page(company, title):
+    """True for aggregator listing pages ('2 LLM Developer Internship Jobs and Vacancies - 9 October 2026')."""
+    c, t = (company or "").strip().lower(), title or ""
+    if c in ("", "unknown", "n/a", "confidential") and re.search(r"jobs|vacancies", t, re.I):
+        return True
+    return bool(COUNT_LISTING.search(t) or MONTH_YEAR.search(t))
 
 
 def title_ok(title):
@@ -66,6 +76,8 @@ def check(job):
     old, why = too_old(job.get("posted_at"))
     if old:
         return False, why
+    if listing_page(job.get("company"), job.get("title")):
+        return False, "listing page, not a job"
     for fn, arg in ((title_ok, job["title"]), (experience_ok, job["description"][:4000])):
         ok, why = fn(arg)
         if not ok:

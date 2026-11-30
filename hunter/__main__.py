@@ -3,12 +3,13 @@
   python -m hunter run --report-now    # also force today's WhatsApp report
   python -m hunter discover            # only fetch + filter (no LLM)
   python -m hunter check-companies     # which board slugs in companies.yaml exist
-  python -m hunter report              # rebuild DIGEST.md + send WhatsApp report now
+  python -m hunter find-boards         # find Greenhouse/Lever/Ashby/Workable boards for startups.txt
+  python -m hunter report             # rebuild DIGEST.md + send WhatsApp report now
 * sending only happens when config mode is preview/live (default dry_run never sends)."""
 import sys
 
 from . import pipeline
-from .common import log
+from .common import ROOT, log
 from .db import connect
 from .mailer import sending_mode
 from .sources import boards
@@ -33,6 +34,8 @@ def main(argv):
     elif cmd == "check-companies":
         _, missing = boards.fetch_all(report_missing=True)
         print("Not found (remove or fix slug):", ", ".join(missing) or "none")
+    elif cmd == "find-boards":
+        boards.find_boards(ROOT / "startups.txt", ROOT / "companies.yaml")
     elif cmd == "report":
         print(pipeline.daily_report(con, force=True))
     else:

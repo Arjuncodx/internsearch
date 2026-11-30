@@ -1,5 +1,24 @@
-from .common import MASTER
+import re
+
+from .common import CONFIG, MASTER
 from .llm import ask_json
+
+SCORING_VERSION = 3  # bump when scoring rules change: older scores are redone by pipeline.score()
+COMPANY_TYPES = ("ai_company", "startup", "product_midsize", "big_it_services", "big_tech", "conglomerate", "other")
+
+
+def _is_big_it(company):
+    """Whole-word match against company_preference.big_it_names (so 'ey' doesn't hit 'Moneyview')."""
+    name = (company or "").lower()
+    for n in (CONFIG.get("company_preference") or {}).get("big_it_names") or []:
+        if re.search(r"(?<![a-z0-9])" + re.escape(str(n).lower()) + r"(?![a-z0-9])", name):
+            return True
+    return False
+
+
+def _company_adjust(ctype):
+    pref = CONFIG.get("company_preference") or {}
+    return {**(pref.get("boost") or {}), **(pref.get("penalty") or {})}.get(ctype, 0)
 
 
 def profile_text():
@@ -37,10 +56,17 @@ Return JSON:
  "sponsorship": true if it mentions visa sponsorship, relocation support, or that international candidates can apply,
  "unpaid": true if the posting says unpaid / no stipend / volunteer,
  "middleman": true if the "company" looks like a job board, staffing/recruitment agency, or reseller rather than the actual employer (e.g. names like "The Elite Job", "Jobs Hub", a vague company with no product),
- "suspicious": true for scam signs (pay far too high for an intern, asks for fees, no real company info, Telegram/WhatsApp-only contact)}}"""
+ "suspicious": true for scam signs (pay far too high for an intern, asks for fees, no real company info, Telegram/WhatsApp-only contact),
+ "company_type": one of "ai_company" | "startup" | "product_midsize" | "big_it_services" | "big_tech" | "conglomerate" | "other" (ai_company = AI/ML/data is the core product; startup = roughly under 500 people / funded young company)}}"""
     res = ask_json(prompt, 0.1)
     s = int(res.get("score") or 0)
     reason = (res.get("reason") or "")[:200]
+    ctype = str(res.get("company_type") or "other").strip().lower()
+    if ctype not in COMPANY_TYPES:
+        ctype = "other"
+    if _is_big_it(job["company"]):
+        ctype = "big_it_services"
+    s = max(0, min(100, s + _company_adjust(ctype)))  # preference first, so the caps below stay ceilings
     if not res.get("level_ok", True):
         s = min(s, 40)
     if res.get("onsite_abroad") and not res.get("sponsorship"):
@@ -55,6 +81,7 @@ Return JSON:
     if res.get("suspicious"):
         s = min(s, 20)
         reason += " (possible scam)"
+    reason += f" [{ctype}]"
     return {"score": s, "reason": reason, "pay": res.get("pay") or "not listed",
             "rounds": res.get("rounds") or "not listed",
             "contact_email": (res.get("contact_email") or "").strip().lower(),

@@ -1,0 +1,71 @@
+# MASTER RESUME: the only source of truth. Saran may reorder and lightly reword
+# these bullets per job, but can never add facts, numbers or tools not written here.
+name: Pragadeeswaran S S
+first_name: Pragadeeswaran
+location: Madurai, Tamil Nadu, India
+phone: "+91 98421 78780"
+github: github.com/coderpragadeeswaran
+linkedin: linkedin.com/in/pragadeeswaran-ss-4b97972b1
+portfolio_link: https://github.com/coderpragadeeswaran/geo-cascadia
+headline: Integrated M.Sc. Data Science student at Thiagarajar College of Engineering (2022-2027)
+
+education:
+  - school: Thiagarajar College of Engineering, Madurai
+    degree: Integrated M.Sc. Data Science
+    detail: "CGPA: 7.72"
+    years: 2022 - 2027
+  - school: Thiagarajar Model Higher Secondary School, Madurai
+    degree: "12th: 93.3% (2022)  |  10th: 89.4% (2020)"
+    detail: ""
+    years: ""
+
+skills:
+  ml: {label: "ML / Deep Learning", items: [PyTorch, Scikit-learn, XGBoost, CNNs, Transformers, Transfer Learning]}
+  cv: {label: "Computer Vision", items: [YOLOv8, OpenCV, PaddleOCR, Object Detection, OCR, Vision-Language Models]}
+  llm: {label: "LLM / NLP", items: [RAG, NER, Gemini API, Amazon Bedrock (Nova)]}
+  geo: {label: "Geospatial", items: [PostGIS, OpenStreetMap, Google Street View API, Geodesic Triangulation]}
+  backend: {label: "Backend / Deployment", items: [FastAPI, React, AWS EC2, Git]}
+  data: {label: "Languages / Data", items: [Python, SQL, PostgreSQL, MongoDB, Pandas, NumPy, Excel]}
+
+projects:
+  - id: geo
+    title: "GEO-CASCADIA: Street View GeoAI for Urban Asset & Property Intelligence"
+    stack: YOLOv8, PaddleOCR, VLM, PostGIS, FastAPI, React, AWS
+    dates: Sep 2026 - Nov 2026
+    note: Finalist (top 9 teams), FarmwiseAI GeoAI Hackathon 2026 - team of 2
+    link: github.com/coderpragadeeswaran/geo-cascadia
+    tags: [cv, geo, gis, ml, backend, llm, deployment, fullstack]
+    bullets:
+      - id: geo1
+        text: Built an end-to-end system turning Google Street View imagery into a geolocated inventory of buildings, streetlights and poles for city corporations.
+      - id: geo2
+        text: Designed a 3-tier vision cascade (YOLOv8s -> PaddleOCR -> Amazon Nova Lite VLM); rebuilt training data with Gemini pre-labelling and caught train/val duplicate leakage inflating early scores; final detector 0.625 weighted F1 on 150 held-out photos.
+      - id: geo3
+        text: Implemented geodesic bearing triangulation across panoramas with PostGIS matching to OSM footprints; fixed a cross-view matching bug; 2.52 m median error vs OSM on 240 buildings (67.5% within 3.5 m; baseline 7.25 m).
+      - id: geo4
+        text: Deployed on AWS GPU EC2 with role-based Commissioner / Zonal / Field workflows and ward-level task routing.
+
+experience:
+  - id: tk
+    company: Techknowledgey
+    location: Bangalore
+    role: Data Analytics Intern
+    dates: Jun 2025 - Dec 2025
+    bullets:
+      - id: tk1
+        text: Worked on a RAG-based document-processing pipeline that extracts text and images from books and compares the output against the original source, flagging mismatches to keep retrieval data clean.
+  - id: zoho
+    company: Zoho Corporation
+    location: Chennai
+    role: ML Trainee Intern
+    dates: May 2025 - Jun 2025
+    bullets:
+      - id: zoho1
+        text: Built a Transformer-based Named Entity Recognition (NER) model, covering data preprocessing, training and evaluation, after an in-depth study of Transformer architectures.
+
+certifications:
+  - Python for Data Science, AI and Development - IBM
+  - Introduction to Generative AI - Google Cloud
+
+# Parked projects (no repo/proof yet). Re-add to `projects:` once rebuilt.
+# parked: [pdm (CMAPSS predictive maintenance), seg (DeepGlobe segmentation)]

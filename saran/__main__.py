@@ -1,0 +1,43 @@
+"""Usage:
+  python -m saran run                 # full cycle: discover -> score -> packs -> send* -> replies -> report
+  python -m saran run --report-now    # also force today's WhatsApp report
+  python -m saran discover            # only fetch + filter (no LLM)
+  python -m saran check-companies     # which board slugs in companies.yaml exist
+  python -m saran report              # rebuild DIGEST.md + send WhatsApp report now
+* sending only happens when config mode is preview/live (default dry_run never sends)."""
+import sys
+
+from . import pipeline
+from .common import log
+from .db import connect
+from .mailer import sending_mode
+from .sources import boards
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "run"
+    con = connect()
+    log.info("Saran %s | mode=%s", cmd, sending_mode())
+    if cmd == "run":
+        pipeline.discover(con)
+        pipeline.score(con)
+        pipeline.build_packs(con)
+        pipeline.send(con)
+        pipeline.followups(con)
+        pipeline.check_replies(con)
+        text = pipeline.daily_report(con, force="--report-now" in argv)
+        if text:
+            print(text)
+    elif cmd == "discover":
+        pipeline.discover(con)
+    elif cmd == "check-companies":
+        _, missing = boards.fetch_all(report_missing=True)
+        print("Not found (remove or fix slug):", ", ".join(missing) or "none")
+    elif cmd == "report":
+        print(pipeline.daily_report(con, force=True))
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

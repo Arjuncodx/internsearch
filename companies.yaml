@@ -1,0 +1,35 @@
+# Company job boards Saran checks directly (public APIs, allowed).
+# Slugs that don't exist are skipped and listed by:  python -m saran check-companies
+# Add more any time. Format: <board>: [slug, slug]
+#   greenhouse -> boards.greenhouse.io/<slug>
+#   lever      -> jobs.lever.co/<slug>
+#   ashby      -> jobs.ashbyhq.com/<slug>
+greenhouse:
+  - postman
+  - razorpaysoftwareprivatelimited
+  - phonepe
+  - groww
+  - meesho
+  - inmobi
+  - sprinklr
+  - druva
+  - mindtickle
+  - hevodata
+lever:
+  - cred
+  - zeta
+  - pixxel
+  - sigmoid
+  - fractal
+  - tredence
+  - mfine
+  - jupiter
+ashby:
+  - sarvam
+  - atlan
+  - plivo
+
+# Cold-email track: companies with no posting. Saran finds a careers/hr email on
+# their website and sends a short internship enquiry. Add domains here.
+cold:
+  # - {name: "Example Analytics", domain: "example.com"}

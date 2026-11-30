@@ -1,0 +1,147 @@
+"""Free public job APIs with worldwide/remote coverage + Google-Jobs aggregator (JSearch)
++ Hacker News 'Who is hiring' threads. All official APIs, no scraping, no login."""
+import re
+from datetime import datetime, timezone
+
+import requests
+
+from ..common import CONFIG, env, job_id, log, now_ist, strip_html
+
+UA = {"User-Agent": "saran-job-agent/1.0 (personal job search)"}
+
+
+def _kw_ok(text):
+    t = (text or "").lower()
+    return any(k in t for k in CONFIG["remote_boards"]["keywords"])
+
+
+def _job(source, company, title, location, url, desc, posted):
+    return {"id": job_id(url, company, title), "source": source, "company": company or "", "title": title or "",
+            "location": location or "", "url": url or "", "description": strip_html(desc)[:8000],
+            "posted_at": posted or "", "found_at": now_ist().isoformat()}
+
+
+def remotive():
+    out = []
+    for cat in ("data", "software-dev", "ai-ml"):
+        r = requests.get("https://remotive.com/api/remote-jobs", params={"category": cat, "limit": 100},
+                         headers=UA, timeout=30)
+        if r.status_code != 200:
+            continue
+        for j in r.json().get("jobs", []):
+            if _kw_ok(j.get("title")):
+                out.append(_job("remotive", j.get("company_name"), j.get("title"),
+                                j.get("candidate_required_location") or "Remote", j.get("url"),
+                                j.get("description"), j.get("publication_date")))
+    return out
+
+
+def remoteok():
+    r = requests.get("https://remoteok.com/api", headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for j in r.json()[1:]:  # first item is a legal notice
+        if _kw_ok(j.get("position")):
+            out.append(_job("remoteok", j.get("company"), j.get("position"), j.get("location") or "Remote",
+                            j.get("url"), j.get("description"), j.get("date")))
+    return out
+
+
+def arbeitnow():
+    r = requests.get("https://www.arbeitnow.com/api/job-board-api", headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for j in r.json().get("data", []):
+        if _kw_ok(j.get("title")):
+            loc = j.get("location", "") + (" (Remote)" if j.get("remote") else "")
+            posted = datetime.fromtimestamp(j["created_at"], timezone.utc).isoformat() if j.get("created_at") else ""
+            out.append(_job("arbeitnow", j.get("company_name"), j.get("title"), loc, j.get("url"),
+                            j.get("description"), posted))
+    return out
+
+
+def himalayas():
+    r = requests.get("https://himalayas.app/jobs/api", params={"limit": 100}, headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for j in r.json().get("jobs", []):
+        if _kw_ok(j.get("title")):
+            loc = ", ".join(j.get("locationRestrictions") or []) or "Remote"
+            out.append(_job("himalayas", j.get("companyName"), j.get("title"), f"{loc} (Remote)",
+                            j.get("applicationLink") or j.get("guid"), j.get("description"), j.get("pubDate")))
+    return out
+
+
+def hn_hiring():
+    """Latest 'Ask HN: Who is hiring?' thread; each top comment is one company's post."""
+    r = requests.get("https://hn.algolia.com/api/v1/search_by_date",
+                     params={"query": "Ask HN: Who is hiring", "tags": "story,author_whoishiring", "hitsPerPage": 1},
+                     timeout=30)
+    r.raise_for_status()
+    hits = r.json().get("hits", [])
+    if not hits:
+        return []
+    story = hits[0]["objectID"]
+    item = requests.get(f"https://hn.algolia.com/api/v1/items/{story}", timeout=60).json()
+    out = []
+    for c in item.get("children", []):
+        text = strip_html(c.get("text") or "")
+        first = text.split("\n")[0]
+        if not _kw_ok(text[:600]) or not re.search(r"intern|junior|new grad|entry|graduate", text, re.I):
+            continue
+        parts = [p.strip() for p in first.split("|")]
+        company = parts[0][:80] if parts else "HN company"
+        title = next((p for p in parts[1:] if _kw_ok(p)), "Data/ML role")
+        loc = next((p for p in parts[1:] if re.search(r"remote|onsite|hybrid|,", p, re.I)), "")
+        out.append(_job("hn", company, title, loc, f"https://news.ycombinator.com/item?id={c['id']}", text,
+                        c.get("created_at")))
+    return out
+
+
+def jsearch():
+    key = env("RAPIDAPI_KEY")
+    if not key:
+        log.info("RAPIDAPI_KEY missing, skipping JSearch")
+        return []
+    cfg = CONFIG["jsearch"]
+    if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("SARAN_FORCE_ALL"):
+        return []
+    out = []
+    for q in cfg["queries"]:
+        r = requests.get("https://jsearch.p.rapidapi.com/search",
+                         params={"query": q, "page": 1, "num_pages": cfg["pages"], "date_posted": cfg["date_posted"]},
+                         headers={"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}, timeout=40)
+        if r.status_code != 200:
+            log.warning("JSearch '%s' -> %s", q, r.status_code)
+            continue
+        for j in r.json().get("data", []):
+            loc = ", ".join(x for x in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if x)
+            if j.get("job_is_remote"):
+                loc += " (Remote)"
+            desc = j.get("job_description") or ""
+            if j.get("job_min_salary"):
+                desc += f"\nSalary: {j['job_min_salary']}-{j.get('job_max_salary')} {j.get('job_salary_currency') or ''} per {j.get('job_salary_period') or ''}"
+            dom = ""
+            if j.get("employer_website"):
+                dom = re.sub(r"^https?://(www\.)?", "", j["employer_website"]).split("/")[0]
+            job = _job(f"jsearch:{j.get('job_publisher', '')}", j.get("employer_name"), j.get("job_title"), loc,
+                       j.get("job_apply_link"), desc, j.get("job_posted_at_datetime_utc"))
+            job["domain"] = dom
+            out.append(job)
+    return out
+
+
+FETCHERS = {"remotive": remotive, "remoteok": remoteok, "arbeitnow": arbeitnow, "himalayas": himalayas,
+            "hn": hn_hiring, "jsearch": jsearch}
+
+
+def fetch_all():
+    jobs = []
+    for name, fn in FETCHERS.items():
+        try:
+            got = fn()
+            log.info("%s: %d jobs", name, len(got))
+            jobs.extend(got)
+        except Exception as e:
+            log.warning("%s failed: %s", name, e)
+    return jobs

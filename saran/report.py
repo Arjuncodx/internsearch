@@ -1,0 +1,111 @@
+"""Daily outputs: WhatsApp message (CallMeBot), DIGEST.md (renders on GitHub), log.csv,
+and the skill-gap radar (what employers keep asking for that you don't show yet)."""
+import csv
+import json
+from collections import Counter
+from urllib.parse import quote
+
+import requests
+
+from .common import DATA, ROOT, env, log, now_ist, today_str
+from .filtering import region
+
+
+def whatsapp(text):
+    phone, key = env("CALLMEBOT_PHONE"), env("CALLMEBOT_APIKEY")
+    if not (phone and key):
+        log.info("CallMeBot secrets missing, WhatsApp skipped")
+        return False
+    chunks, cur = [], ""
+    for line in text.split("\n"):  # keep messages under ~1500 chars
+        if len(cur) + len(line) > 1400:
+            chunks.append(cur)
+            cur = ""
+        cur += line + "\n"
+    chunks.append(cur)
+    ok = True
+    for c in chunks:
+        try:
+            r = requests.get(f"https://api.callmebot.com/whatsapp.php?phone={quote(phone)}&text={quote(c)}&apikey={quote(key)}",
+                             timeout=30)
+            ok &= r.status_code == 200
+        except requests.RequestException as e:
+            log.warning("WhatsApp send failed: %s", e)
+            ok = False
+    return ok
+
+
+def skill_radar(con, top=10):
+    c = Counter()
+    for r in con.execute("SELECT gaps FROM jobs WHERE gaps IS NOT NULL AND gaps != ''"):
+        for g in json.loads(r["gaps"]):
+            c[g.strip().lower()] += 1
+    return c.most_common(top)
+
+
+def build_text(con, mode):
+    day = today_str()
+    sent = con.execute("""SELECT j.*, e.account AS acc, e.preview FROM emails e JOIN jobs j ON j.id=e.job_id
+                          WHERE e.day=? AND e.kind='initial'""", (day,)).fetchall()
+    replies = con.execute("SELECT r.*, j.company, j.title FROM replies r LEFT JOIN jobs j ON j.id=r.job_id "
+                          "WHERE substr(r.received_at,1,10)=?", (day,)).fetchall()
+    ready = con.execute("SELECT * FROM jobs WHERE status='ready' ORDER BY score DESC LIMIT 15").fetchall()
+    manual = con.execute("SELECT * FROM jobs WHERE status='manual' ORDER BY score DESC LIMIT 10").fetchall()
+    found = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=?", (day,)).fetchone()["n"]
+    matched = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=? AND score>=70", (day,)).fetchone()["n"]
+
+    L = [f"*SARAN - {now_ist():%d %b %Y}* (mode: {mode})",
+         f"Found today: {found} | strong matches: {matched}"]
+    if replies:
+        L.append("\n*REPLIES*")
+        for r in replies:
+            L.append(f"- {r['company'] or r['from_addr']} ({r['title'] or ''}): {r['kind']} - {r['summary']}")
+    if sent:
+        L.append("\n*SENT TODAY*" + (" (previews to you)" if mode == "preview" else ""))
+        for j in sent:
+            L.append(f"- {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | rounds: {j['rounds']} | via {j['acc']}")
+    if ready and mode == "dry_run":
+        L.append("\n*READY (would be emailed in live mode)*")
+        for j in ready:
+            L.append(f"- [{j['score']}] {j['company']} | {j['title']} | {j['location'] or '?'} | pay: {j['pay']} | to: {j['contact_email']}")
+    if manual:
+        L.append("\n*APPLY YOURSELF (no email found, cover note ready in DIGEST)*")
+        for j in manual:
+            L.append(f"- [{j['score']}] {j['company']} | {j['title']} | {j['url']}")
+    radar = skill_radar(con, 5)
+    if radar:
+        L.append("\n*Skills employers ask for that you don't show:* " + ", ".join(f"{k} ({v})" for k, v in radar))
+    return "\n".join(L)
+
+
+def digest(con, mode):
+    rows = con.execute("""SELECT * FROM jobs WHERE status IN ('ready','manual','sent','replied')
+                          ORDER BY CASE status WHEN 'replied' THEN 0 WHEN 'ready' THEN 1 WHEN 'manual' THEN 2 ELSE 3 END,
+                          score DESC LIMIT 150""").fetchall()
+    L = [f"# Saran digest - {now_ist():%d %b %Y %H:%M} IST", "",
+         f"Mode: **{mode}**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.", "",
+         "| Score | Status | Company | Role | Location | Pay | Rounds | Contact | Link |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    for j in rows:
+        cell = lambda v: (v or "").replace("|", "/").replace("\n", " ")[:60]
+        pack = f" [pack]({j['pack_dir']}/README.md)" if j["pack_dir"] else ""
+        L.append(f"| {j['score']} | {j['status']} | {cell(j['company'])} | {cell(j['title'])}{pack} | {cell(j['location'])} "
+                 f"| {cell(j['pay'])} | {cell(j['rounds'])} | {cell(j['contact_email'])} | [open]({j['url']}) |")
+    radar = skill_radar(con, 15)
+    if radar:
+        L += ["", "## Skill-gap radar", "What matched jobs keep asking for that your profile doesn't show. Learn the top ones.", ""]
+        L += [f"- **{k}** - {v} jobs" for k, v in radar]
+    src = con.execute("SELECT source, COUNT(*) n, SUM(score>=70) good FROM jobs GROUP BY source ORDER BY good DESC").fetchall()
+    L += ["", "## Sources", "", "| Source | Jobs seen | Strong matches |", "|---|---|---|"]
+    L += [f"| {s['source']} | {s['n']} | {s['good'] or 0} |" for s in src]
+    (ROOT / "DIGEST.md").write_text("\n".join(L), encoding="utf-8")
+
+
+def export_csv(con):
+    cols = ["found_at", "status", "score", "company", "title", "location", "region", "pay", "rounds",
+            "contact_email", "account", "source", "url"]
+    with open(DATA / "log.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
+        for r in con.execute(f"SELECT {','.join(cols)} FROM jobs WHERE status!='rejected' ORDER BY found_at DESC"):
+            w.writerow([r[c] for c in cols])

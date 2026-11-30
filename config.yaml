@@ -1,0 +1,119 @@
+# ---------------------------------------------------------------
+# Saran config. Edit freely; secrets live in GitHub Actions secrets.
+# ---------------------------------------------------------------
+
+# dry_run = build everything (resumes, emails, packs, report) but NEVER send anything.
+# preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
+# live    = real sending. Also needs the secret SARAN_ALLOW_SEND=yes, so it can't happen by accident.
+mode: dry_run
+preview_per_day: 5
+
+timezone: Asia/Kolkata
+send_window_hours: [9, 18]        # IST; runs outside this only discover/report
+report_hour: 18                   # WhatsApp report is sent on the run at/after this hour
+
+# Sending accounts. env_* are names of GitHub secrets, not the values.
+accounts:
+  - id: student
+    email: pragadeeswaranss@student.tce.edu
+    env_password: STUDENT_APP_PASSWORD
+    tier: top                     # gets the best-scoring jobs
+    daily_cap: 10
+    warmup_cap: 5                 # first 7 days
+  - id: gmail1
+    email: pragadeeswarands45@gmail.com
+    env_password: GMAIL1_APP_PASSWORD
+    tier: normal
+    daily_cap: 25
+    warmup_cap: 10
+  - id: gmail2
+    email: pragadeeswaran200412@gmail.com
+    env_password: GMAIL2_APP_PASSWORD
+    tier: normal
+    daily_cap: 25
+    warmup_cap: 10
+
+warmup_days: 7
+alerts_inbox: gmail2              # inbox where portal job alerts are delivered
+followup_after_days: 5
+min_score: 70                     # LLM match score needed to act on a job
+top_score: 85                     # >= this goes to the "top" account
+
+llm:
+  model: gemini-2.5-flash         # change if Google renames models
+  max_calls_per_run: 120
+  min_seconds_between_calls: 4.5  # free-tier rate limit safety
+
+roles:
+  include:
+    - data scien
+    - data analy
+    - machine learning
+    - ml engineer
+    - ai engineer
+    - ai/ml
+    - deep learning
+    - computer vision
+    - nlp
+    - llm
+    - generative ai
+    - gen ai
+    - gis
+    - geospatial
+    - remote sensing
+    - business analy
+    - analytics
+    - python developer
+    - software engineer
+    - software developer
+    - backend
+  exclude:
+    - senior
+    - sr.
+    - lead
+    - principal
+    - staff
+    - manager
+    - director
+    - head of
+    - architect
+    - "10+ years"
+    - "5+ years"
+    - "4+ years"
+    - "3+ years"
+
+levels:
+  prefer: [intern, internship, trainee, fresher, graduate, entry level, junior, "0-1", "0-2", associate]
+
+locations:
+  anywhere: true                  # India + abroad, any city
+  # boosts added to the match score (jobs are never rejected for location)
+  boost:
+    india: 5
+    remote: 5
+    tamil_nadu: 5
+  india_words: [india, bengaluru, bangalore, chennai, madurai, coimbatore, hyderabad, pune, mumbai,
+                delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
+                bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun]
+  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu]
+  remote_words: [remote, work from home, wfh, anywhere, distributed]
+
+adzuna:
+  queries: ["data scientist intern", "data analyst intern", "machine learning intern",
+            "ai engineer fresher", "gis analyst", "data analyst fresher", "python developer fresher",
+            "computer vision intern", "llm engineer"]
+  max_days_old: 3
+  pages: 1
+  run_hours: [9, 14]              # IST hours to call (free-tier limits)
+
+jsearch:                          # Google Jobs aggregator via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
+  queries: ["data scientist intern india", "data analyst intern india", "machine learning intern",
+            "AI engineer fresher india", "GIS analyst", "computer vision intern", "LLM engineer intern",
+            "data science internship remote", "machine learning engineer entry level remote"]
+  date_posted: 3days
+  pages: 1
+  run_hours: [9]                  # once a day: free tier is small
+
+remote_boards:                    # free public remote-job APIs, worldwide
+  keywords: [data, machine learning, ml, ai, llm, nlp, computer vision, gis, geospatial, analyst, python]
+

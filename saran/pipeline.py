@@ -1,0 +1,269 @@
+import json
+import math
+import random
+import time
+from datetime import date
+
+from . import contacts, filtering, mailer, pack, report, resume_pdf, scoring
+from .common import COMPANIES, CONFIG, DATA, OUT, ROOT, fake_mode, job_id, log, now_ist, today_str
+from .db import meta_get, meta_set, upsert_job
+from .llm import LLMBudgetExceeded, ask_json
+from .sources import adzuna, alerts, boards, remote
+
+SCORE_PER_RUN = 60
+PACKS_PER_RUN = 15
+
+
+# ---------------------------------------------------------------- discover
+def discover(con, sources=None):
+    fetchers = {"boards": boards.fetch_all, "adzuna": adzuna.fetch_all,
+                "remote": remote.fetch_all, "alerts": alerts.fetch_all}
+    found = []
+    for name, fn in fetchers.items():
+        if sources and name not in sources:
+            continue
+        try:
+            got = fn()
+            log.info("source %s: %d", name, len(got))
+            found += got
+        except Exception as e:
+            log.warning("source %s failed: %s", name, e)
+    known = {r["nkey"] for r in con.execute("SELECT nkey FROM jobs WHERE nkey!=''")}
+    new = rejected = 0
+    for j in found:
+        j["nkey"] = filtering.norm_key(j["company"], j["title"])
+        if j["nkey"] in known:
+            continue  # same job seen on another site
+        j["region"] = filtering.region(j["location"])
+        if upsert_job(con, j):
+            known.add(j["nkey"])
+            ok, why = filtering.check(j)
+            if not ok:
+                con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (why, j["id"]))
+                rejected += 1
+            else:
+                new += 1
+    # cold-email track: one pseudo-job per company domain, once
+    for c in COMPANIES.get("cold") or []:
+        jid = job_id(f"cold:{c['domain']}")
+        upsert_job(con, {"id": jid, "source": "cold", "company": c["name"], "title": "Data Science / ML Intern (enquiry)",
+                         "location": c.get("location", ""), "url": f"https://{c['domain']}", "description": c.get("about", ""),
+                         "posted_at": "", "found_at": now_ist().isoformat(), "track": "cold", "domain": c["domain"],
+                         "nkey": f"cold|{c['domain']}", "region": filtering.region(c.get("location", ""))})
+    con.commit()
+    log.info("discover: %d raw, %d new passing filter, %d rejected", len(found), new, rejected)
+    return new
+
+
+# ---------------------------------------------------------------- score
+def score(con):
+    rows = con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (SCORE_PER_RUN,)).fetchall()
+    n = 0
+    for j in rows:
+        try:
+            s = scoring.score(dict(j))
+        except LLMBudgetExceeded:
+            break
+        except Exception as e:
+            log.warning("score failed %s: %s", j["id"], e)
+            continue
+        total = min(100, s["score"] + filtering.location_boost(j["location"]))
+        if j["track"] == "cold":
+            total = max(total, CONFIG["min_score"])  # cold targets were hand-picked
+        status = "queued" if total >= CONFIG["min_score"] else "scored"
+        con.execute("""UPDATE jobs SET score=?, reason=?, pay=?, rounds=?, status=?,
+                       contact_email=COALESCE(NULLIF(contact_email,''),?), domain=COALESCE(NULLIF(domain,''),?) WHERE id=?""",
+                    (total, s["reason"], s["pay"], s["rounds"], status, s["contact_email"], s["domain"], j["id"]))
+        n += 1
+    con.commit()
+    log.info("scored %d", n)
+
+
+# ---------------------------------------------------------------- packs
+def _assign_account(con, score_):
+    tier = "top" if score_ >= CONFIG["top_score"] else "normal"
+    accs = [a for a in CONFIG["accounts"] if a["tier"] == tier] or CONFIG["accounts"]
+    # least-loaded account of the tier among ready+sent jobs
+    load = {a["id"]: con.execute("SELECT COUNT(*) n FROM jobs WHERE account=? AND status IN ('ready','sent')",
+                                 (a["id"],)).fetchone()["n"] for a in accs}
+    return min(accs, key=lambda a: load[a["id"]])
+
+
+def write_pack_files(j, p, acc, pdf_rel):
+    d = ROOT / "packs" / today_str() / f"{j['id']}"
+    d.mkdir(parents=True, exist_ok=True)
+    md = [f"# {j['company']} - {j['title']}", "",
+          f"- **Score:** {j['score']}  |  **Location:** {j['location'] or '?'}  |  **Pay:** {j['pay']}  |  **Rounds:** {j['rounds']}",
+          f"- **Apply link:** {j['url']}", f"- **Contact:** {j['contact_email'] or 'none found - apply via link'}",
+          f"- **Send from:** {acc['email']}", f"- **Why you fit:** {p['angle']}", f"- **Resume PDF:** `{pdf_rel}` (in run artifacts)", "",
+          "## Email", f"**Subject:** {p['subject']}", "", "```", p["email"], "```", "",
+          "## Portal cover note", "```", p["cover_note"], "```", "", "## Interview prep"]
+    for qa in p["interview"]:
+        md += [f"**Q: {qa['q']}**", "", qa["a"], ""]
+    if p["gaps"]:
+        md += ["## Gaps (don't claim these; learn or prepare an honest answer)", ", ".join(p["gaps"])]
+    if p["problems"]:
+        md += ["", "## Guard warnings (review before sending)", *[f"- {x}" for x in p["problems"]]]
+    (d / "README.md").write_text("\n".join(md), encoding="utf-8")
+    return d.relative_to(ROOT).as_posix()
+
+
+def build_packs(con):
+    rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC LIMIT ?",
+                       (PACKS_PER_RUN,)).fetchall()
+    for row in rows:
+        j = dict(row)
+        try:
+            if not j["contact_email"] or not contacts.deliverable(j["contact_email"]):
+                j["contact_email"] = "" if fake_mode() else contacts.find(j)
+            if fake_mode() and not j["contact_email"] and j["source"] != "alert":
+                j["contact_email"] = "careers@example.com"
+            acc = _assign_account(con, j["score"])
+            p = pack.make(j, kind=j["track"])
+        except LLMBudgetExceeded:
+            break
+        except Exception as e:
+            log.warning("pack failed %s: %s", j["id"], e)
+            continue
+        pdf = OUT / "resumes" / f"{today_str()}_{j['id']}.pdf"
+        resume_pdf.render(p, acc["email"], pdf)
+        pack_dir = write_pack_files(j, p, acc, pdf.relative_to(ROOT).as_posix())
+        (OUT / "packs").mkdir(parents=True, exist_ok=True)
+        (OUT / "packs" / f"{j['id']}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
+        status = "ready" if j["contact_email"] and not p["problems"] else "manual"
+        con.execute("UPDATE jobs SET status=?, contact_email=?, account=?, pack_dir=?, angle=?, gaps=? WHERE id=?",
+                    (status, j["contact_email"], acc["id"], pack_dir, p["angle"], json.dumps(p["gaps"]), j["id"]))
+        con.commit()
+        log.info("pack %s %s -> %s", j["company"], j["title"], status)
+
+
+# ---------------------------------------------------------------- send
+def _cap(con, acc):
+    start = meta_get(con, "start_date") or today_str()
+    meta_set(con, "start_date", start)
+    days = (date.fromisoformat(today_str()) - date.fromisoformat(start)).days
+    return acc["warmup_cap"] if days < CONFIG["warmup_days"] else acc["daily_cap"]
+
+
+def _sent_today(con, acc_id):
+    return con.execute("SELECT COUNT(*) n FROM emails WHERE account=? AND day=?", (acc_id, today_str())).fetchone()["n"]
+
+
+def send(con):
+    mode = mailer.sending_mode()
+    if mode == "dry_run":
+        log.info("dry_run: not sending anything")
+        return
+    h = now_ist().hour
+    lo, hi = CONFIG["send_window_hours"]
+    if not lo <= h < hi:
+        return
+    runs_left = max(1, hi - h)
+    for acc in CONFIG["accounts"]:
+        if not mailer.password(acc):
+            continue
+        cap = CONFIG["preview_per_day"] if mode == "preview" else _cap(con, acc)
+        left = cap - _sent_today(con, acc["id"])
+        quota = math.ceil(left / runs_left) if left > 0 else 0
+        rows = con.execute("SELECT * FROM jobs WHERE status='ready' AND account=? ORDER BY score DESC LIMIT ?",
+                           (acc["id"], quota)).fetchall()
+        for j in rows:
+            p = json.loads((OUT / "packs" / f"{j['id']}.json").read_text())
+            pdf = OUT / "resumes" / f"{j['pack_dir'].split('/')[1]}_{j['id']}.pdf"
+            if not pdf.exists():  # PDFs aren't committed; rebuild the identical one from the saved pack
+                resume_pdf.render(p, acc["email"], pdf)
+            try:
+                mid = mailer.send(acc, j["contact_email"], p["subject"], p["email"], pdf)
+            except mailer.SendingLocked as e:
+                log.info("send locked: %s", e)
+                return
+            except Exception as e:
+                log.warning("send failed %s: %s", j["id"], e)
+                continue
+            con.execute("""INSERT INTO emails(job_id,account,to_addr,subject,body,resume_file,kind,preview,sent_at,day,message_id)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                        (j["id"], acc["id"], j["contact_email"], p["subject"], p["email"], str(pdf), "initial",
+                         int(mode == "preview"), now_ist().isoformat(), today_str(), mid))
+            if mode == "live":
+                con.execute("UPDATE jobs SET status='sent' WHERE id=?", (j["id"],))
+            else:
+                con.execute("UPDATE jobs SET status='manual', note='previewed' WHERE id=?", (j["id"],))
+            con.commit()
+            time.sleep(random.uniform(40, 110))  # human-like spacing
+
+
+def followups(con):
+    if mailer.sending_mode() != "live":
+        return
+    rows = con.execute("""SELECT e.*, j.company, j.title FROM emails e JOIN jobs j ON j.id=e.job_id
+                          WHERE e.kind='initial' AND e.preview=0 AND j.status='sent'
+                          AND julianday(?) - julianday(e.day) >= ?
+                          AND NOT EXISTS (SELECT 1 FROM emails f WHERE f.job_id=e.job_id AND f.kind='followup')""",
+                       (today_str(), CONFIG["followup_after_days"])).fetchall()
+    for e in rows[:10]:
+        acc = mailer.account(e["account"])
+        body = (f"Hi,\n\nFollowing up on my note about the {e['title']} role. I'm still very interested and happy to do a "
+                f"short call or a test task if that helps.\n\nThanks,\nPragadeeswaran")
+        try:
+            mid = mailer.send(acc, e["to_addr"], "Re: " + e["subject"], body, reply_to_msgid=e["message_id"])
+        except Exception as ex:
+            log.warning("followup failed: %s", ex)
+            continue
+        con.execute("""INSERT INTO emails(job_id,account,to_addr,subject,body,kind,sent_at,day,message_id)
+                       VALUES(?,?,?,?,?,'followup',?,?,?)""",
+                    (e["job_id"], e["account"], e["to_addr"], "Re: " + e["subject"], body, now_ist().isoformat(), today_str(), mid))
+        con.commit()
+
+
+# ---------------------------------------------------------------- replies
+def check_replies(con):
+    addr_to_job = {r["to_addr"]: r["job_id"] for r in con.execute("SELECT to_addr, job_id FROM emails WHERE preview=0")}
+    if not addr_to_job:
+        return
+    for acc in CONFIG["accounts"]:
+        try:
+            msgs = mailer.fetch_replies(acc, set(addr_to_job))
+        except Exception as e:
+            log.warning("IMAP %s failed: %s", acc["id"], e)
+            continue
+        for m in msgs:
+            if con.execute("SELECT 1 FROM replies WHERE msg_key=?", (m["key"],)).fetchone():
+                continue
+            if m["bounce"]:
+                bad = next((a for a in addr_to_job if a in m["snippet"].lower()), None)
+                if bad:
+                    con.execute("UPDATE jobs SET status='bounced' WHERE id=?", (addr_to_job[bad],))
+                con.execute("INSERT OR IGNORE INTO replies(job_id,account,from_addr,received_at,subject,snippet,summary,kind,msg_key) VALUES(?,?,?,?,?,?,?,?,?)",
+                            (addr_to_job.get(bad), acc["id"], m["from"], now_ist().isoformat(), m["subject"], "", "bounced", "bounce", m["key"]))
+                continue
+            res = ask_json(f"""TASK: REPLY
+A recruiter replied to a job application. Classify and summarise.
+Return JSON {{"kind": "interview|positive|question|rejection|auto-reply|unsubscribe|other",
+"summary": "one line: what they want and any date/time", "rounds": "interview rounds if mentioned else 'not mentioned'"}}
+SUBJECT: {m['subject']}
+BODY: {m['snippet']}""", 0.0)
+            jid = addr_to_job.get(m["from"])
+            con.execute("INSERT OR IGNORE INTO replies(job_id,account,from_addr,received_at,subject,snippet,summary,kind,msg_key) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (jid, acc["id"], m["from"], now_ist().isoformat(), m["subject"], m["snippet"][:500],
+                         res.get("summary", ""), res.get("kind", "other"), m["key"]))
+            if jid:
+                st = "closed" if res.get("kind") in ("rejection", "unsubscribe") else "replied"
+                con.execute("UPDATE jobs SET status=? WHERE id=?", (st, jid))
+                if res.get("rounds") and res["rounds"] != "not mentioned":
+                    con.execute("UPDATE jobs SET rounds=? WHERE id=?", (res["rounds"], jid))
+            con.commit()
+
+
+# ---------------------------------------------------------------- report
+def daily_report(con, force=False):
+    mode = mailer.sending_mode()
+    report.digest(con, mode)
+    report.export_csv(con)
+    if not force and (now_ist().hour < CONFIG["report_hour"] or meta_get(con, "reported") == today_str()):
+        return None
+    text = report.build_text(con, mode)
+    (OUT).mkdir(exist_ok=True)
+    (OUT / f"whatsapp_{today_str()}.txt").write_text(text, encoding="utf-8")
+    report.whatsapp(text)
+    meta_set(con, "reported", today_str())
+    return text

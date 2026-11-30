@@ -1,0 +1,56 @@
+import sqlite3
+
+from .common import DATA
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  source TEXT, company TEXT, title TEXT, location TEXT, url TEXT,
+  description TEXT, posted_at TEXT, found_at TEXT,
+  score INTEGER, reason TEXT, pay TEXT, rounds TEXT, track TEXT,
+  domain TEXT, contact_email TEXT, nkey TEXT, region TEXT,
+  account TEXT, pack_dir TEXT, angle TEXT, gaps TEXT,
+  status TEXT DEFAULT 'new',  -- new|rejected|scored|queued|ready|manual|sent|replied|bounced|closed
+  note TEXT
+);
+CREATE TABLE IF NOT EXISTS emails (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT, account TEXT, to_addr TEXT, subject TEXT, body TEXT,
+  resume_file TEXT, kind TEXT, preview INTEGER DEFAULT 0,
+  sent_at TEXT, day TEXT, message_id TEXT
+);
+CREATE TABLE IF NOT EXISTS replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT, account TEXT, from_addr TEXT, received_at TEXT,
+  subject TEXT, snippet TEXT, summary TEXT, kind TEXT, msg_key TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+def connect():
+    DATA.mkdir(exist_ok=True)
+    con = sqlite3.connect(DATA / "saran.db")
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    return con
+
+
+def meta_get(con, key, default=None):
+    r = con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def meta_set(con, key, value):
+    con.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)))
+    con.commit()
+
+
+def upsert_job(con, job):
+    """Insert a newly found job; ignore if already known. Returns True if new."""
+    cur = con.execute(
+        """INSERT OR IGNORE INTO jobs(id,source,company,title,location,url,description,posted_at,found_at,track,domain,contact_email,nkey,region)
+           VALUES(:id,:source,:company,:title,:location,:url,:description,:posted_at,:found_at,:track,:domain,:contact_email,:nkey,:region)""",
+        {"track": "posting", "domain": "", "contact_email": "", "nkey": "", "region": "", **job})
+    return cur.rowcount == 1

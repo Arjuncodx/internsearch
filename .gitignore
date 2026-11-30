@@ -1,17 +1,11 @@
-# Python
 __pycache__/
-*.py[cod]
-*.egg-info/
+*.pyc
 .venv/
 venv/
-.pytest_cache/
-
-# Secrets and credentials
 .env
 *.env
 token.json
 credentials.json
-
-# Documents and data
+out/resumes/
+out/whatsapp_*.txt
 *.pdf
-data/

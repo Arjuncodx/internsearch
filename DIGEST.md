@@ -1,4 +1,4 @@
-# Hunter digest - 30 Nov 2026 19:20 IST
+# Hunter digest - 30 Nov 2026 19:22 IST
 
 Mode: **dry_run**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.
 

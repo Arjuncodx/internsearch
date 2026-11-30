@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from ..common import CONFIG, env, job_id, log, now_ist, strip_html
+from ..common import CONFIG, env, job_id, log, now_ist, strip_html, to_iso
 from ..db import connect, meta_get, meta_set
 
 UA = {"User-Agent": "hunter-job-agent/1.0 (personal job search)"}
@@ -19,7 +19,7 @@ def _kw_ok(text):
 def _job(source, company, title, location, url, desc, posted):
     return {"id": job_id(url, company, title), "source": source, "company": company or "", "title": title or "",
             "location": location or "", "url": url or "", "description": strip_html(desc)[:8000],
-            "posted_at": posted or "", "found_at": now_ist().isoformat()}
+            "posted_at": to_iso(posted), "found_at": now_ist().isoformat()}
 
 
 def remotive():
@@ -91,8 +91,8 @@ def hn_hiring():
         if not _kw_ok(text[:600]) or not re.search(r"intern|junior|new grad|entry|graduate", text, re.I):
             continue
         parts = [p.strip() for p in first.split("|")]
-        company = parts[0][:80] if parts else "HN company"
-        title = next((p for p in parts[1:] if _kw_ok(p)), "Data/ML role")
+        company = parts[0][:60] if parts else "HN company"
+        title = next((p[:100] for p in parts[1:] if _kw_ok(p)), "Data/ML role (HN post)")
         loc = next((p for p in parts[1:] if re.search(r"remote|onsite|hybrid|,", p, re.I)), "")
         out.append(_job("hn", company, title, loc, f"https://news.ycombinator.com/item?id={c['id']}", text,
                         c.get("created_at")))

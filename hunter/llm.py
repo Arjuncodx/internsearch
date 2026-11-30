@@ -158,6 +158,8 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
             try:
                 text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 res = json.loads(text)
+                if isinstance(res, list) and res and isinstance(res[0], dict):
+                    res = res[0]  # some models wrap the object in a list
             except (KeyError, IndexError, ValueError) as e:
                 log.warning("LLM %s bad output (%s)", model, e)
                 continue

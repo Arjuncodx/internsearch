@@ -10,7 +10,8 @@ from .scoring import profile_text
 BANNED = ["hope this email finds you", "hope this finds you", "i am writing to", "passionate", "leverage",
           "delve", "thrilled", "excited to apply", "esteemed", "synergy", "dynamic team", "cutting-edge",
           "revolutionize", "game-changer", "testament", "in today's", "fast-paced world", "i am confident that",
-          "kindly", "do the needful", "—"]  # em dash
+          "kindly", "do the needful", "—",  # em dash
+          "extensively", "strongly", "hands-on experience", "i am applying", "would welcome", "best regards"]
 ALLOW = {"hi", "hello", "dear", "thanks", "thank", "regards", "best", "i", "i'm", "i've", "tce", "m.sc", "msc",
          "linkedin", "github", "resume", "cv", "pdf", "india", "tamil", "nadu", "madurai", "ps", "p.s"}
 TOKEN = re.compile(r"\b[A-Za-z][A-Za-z0-9+#.\-/]*[A-Za-z0-9+#]\b")
@@ -115,12 +116,15 @@ Return JSON with exactly these keys:
 "skill_rows": skill row ids to show, most relevant first (3 to 6),
 "angle": one line: the single strongest reason this candidate fits this job,
 "email_subject": short, specific, e.g. "<Role> application - Pragadeeswaran (Data Science, TCE)",
-"email_body": the email. Rules: 70-130 words. Plain, direct Indian-English student voice, like a real person typed it.
+"email_body": the email. Rules: 70-110 words (max 110). Plain, direct Indian-English student voice, like a real person typed it.
    Start "Hi <first name if known, else 'Hiring Team'>,". Sentence 1: which role/why writing. Then ONE specific requirement from the
-   job and the ONE matching proof from the candidate (with a number). Mention the GEO-CASCADIA repo link {MASTER['portfolio_link']} once.
-   Say the resume is attached. End with a simple ask (a short call or next step). Sign "Pragadeeswaran".
+   job and the ONE matching proof from the candidate (with a number). Lead proof: prefer "built and deployed an end-to-end system"
+   or "2.52 m median error on 240 buildings". Use the 0.625 F1 only if the job is specifically about object detection accuracy.
+   Mention the GEO-CASCADIA repo link {MASTER['portfolio_link']} once.
+   Say the resume is attached. End with a simple ask (a short call or next step). Sign off exactly "Thanks,\\nPragadeeswaran".
    Last line: "If this isn't the right inbox, just tell me and I won't follow up."
    No buzzwords, no em dashes, no 'I hope this finds you well', no 'passionate', no flattery of the company.
+   Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards".
 "cover_note": 60-90 words for a portal's 'why should we hire you' box, same rules,
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names)
@@ -138,7 +142,7 @@ def make(job, kind="posting"):
         problems = []
         email = (res.get("email_body") or "").strip()
         cover = (res.get("cover_note") or "").strip()
-        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 150)]
+        problems += [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 110)]
         problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 110)]
         if not email:
             problems.append("email: empty")

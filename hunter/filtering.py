@@ -1,7 +1,7 @@
 """Cheap rule filter before spending LLM calls. Location never rejects; it only adds a boost."""
 import re
 
-from .common import CONFIG
+from .common import CONFIG, age_days
 
 EXP = re.compile(r"(\d+)\s*\+?\s*(?:-|to)?\s*\d*\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:\w+\s+){0,3}experience", re.I)
 
@@ -41,7 +41,31 @@ def location_boost(location):
     return {"tamil_nadu": b["tamil_nadu"] + b["india"], "india": b["india"], "remote": b["remote"]}.get(r, 0)
 
 
+def too_old(posted_at):
+    """(True, note) if the posting is older than freshness.max_age_days. Unknown dates follow freshness.unknown_date."""
+    fc = CONFIG.get("freshness") or {}
+    age = age_days(posted_at)
+    if age is None:
+        return (fc.get("unknown_date") == "reject"), "posting date unknown"
+    n = fc.get("max_age_days", 7)
+    return age > n, f"older than {n} days"
+
+
+def freshness_boost(posted_at):
+    """+5 if posted within freshness.boost_days, 0 otherwise or if the date is unknown."""
+    age = age_days(posted_at)
+    return 5 if age is not None and age <= (CONFIG.get("freshness") or {}).get("boost_days", 2) else 0
+
+
+def posted_label(posted_at):
+    age = age_days(posted_at)
+    return "unknown" if age is None else f"{int(age)}d ago"
+
+
 def check(job):
+    old, why = too_old(job.get("posted_at"))
+    if old:
+        return False, why
     for fn, arg in ((title_ok, job["title"]), (experience_ok, job["description"][:4000])):
         ok, why = fn(arg)
         if not ok:

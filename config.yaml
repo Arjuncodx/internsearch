@@ -85,6 +85,11 @@ roles:
 levels:
   prefer: [intern, internship, trainee, fresher, graduate, entry level, junior, "0-1", "0-2", associate]
 
+freshness:
+  max_age_days: 7                 # older postings are rejected / expired
+  boost_days: 2                   # +5 score if posted within this many days
+  unknown_date: keep              # keep | reject jobs with no posting date
+
 locations:
   anywhere: true                  # India + abroad, any city
   # boosts added to the match score (jobs are never rejected for location)

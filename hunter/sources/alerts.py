@@ -4,7 +4,7 @@ import email
 import imaplib
 from email.header import decode_header, make_header
 
-from ..common import CONFIG, env, job_id, log, now_ist, strip_html
+from ..common import CONFIG, env, job_id, log, now_ist, strip_html, to_iso
 from ..llm import ask_json
 
 PORTALS = ["internshala", "wellfound", "angel.co", "cutshort", "instahyre", "indeed", "hirist",
@@ -81,7 +81,7 @@ EMAIL:
                 out.append({"id": job_id(j.get("url"), j.get("company"), j.get("title")),
                             "source": "alert", "company": j.get("company", ""), "title": j["title"],
                             "location": j.get("location", ""), "url": j.get("url", ""),
-                            "description": desc, "posted_at": "", "found_at": now_ist().isoformat()})
+                            "description": desc, "posted_at": to_iso(msg.get("Date")), "found_at": now_ist().isoformat()})
     finally:
         try:
             m.logout()

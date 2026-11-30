@@ -22,8 +22,24 @@ def _past_deadline(stage):
     return True
 
 
+# ---------------------------------------------------------------- expire
+def expire_old(con):
+    """Open jobs whose posting is older than freshness.max_age_days become 'expired' (left out of DIGEST and WhatsApp)."""
+    n = 0
+    for r in con.execute("SELECT id, posted_at FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
+        old, why = filtering.too_old(r["posted_at"])
+        if old and why.startswith("older"):
+            con.execute("UPDATE jobs SET status='expired', note=? WHERE id=?", (why, r["id"]))
+            n += 1
+    con.commit()
+    if n:
+        log.info("expired %d jobs older than %s days", n, (CONFIG.get("freshness") or {}).get("max_age_days", 7))
+    return n
+
+
 # ---------------------------------------------------------------- discover
 def discover(con, sources=None):
+    expire_old(con)  # start of every run
     fetchers = {"boards": boards.fetch_all, "adzuna": adzuna.fetch_all,
                 "remote": remote.fetch_all, "alerts": alerts.fetch_all}
     found = []
@@ -77,7 +93,7 @@ def score(con):
         except Exception as e:
             log.warning("score failed %s: %s", j["id"], e)
             continue
-        total = min(100, s["score"] + filtering.location_boost(j["location"]))
+        total = min(100, s["score"] + filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"]))
         if j["track"] == "cold":
             total = max(total, CONFIG["min_score"])  # cold targets were hand-picked
         status = "queued" if total >= CONFIG["min_score"] else "scored"

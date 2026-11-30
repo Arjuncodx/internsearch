@@ -32,12 +32,18 @@ Return JSON:
  "pay": "stipend or salary ONLY if the description states it (e.g. 'Rs 20,000/month' or '6-8 LPA'), else 'not listed'",
  "rounds": "interview rounds/process ONLY if stated, else 'not listed'",
  "contact_email": "an email address for applications ONLY if written in the description, else ''",
- "domain": "the company's own website domain if stated or certain (e.g. 'zoho.com'), else ''"}}"""
+ "domain": "the company's own website domain if stated or certain (e.g. 'zoho.com'), else ''",
+ "onsite_abroad": true if the job requires working on-site outside India,
+ "sponsorship": true if it mentions visa sponsorship, relocation support, or that international candidates can apply}}"""
     res = ask_json(prompt, 0.1)
     s = int(res.get("score") or 0)
+    reason = (res.get("reason") or "")[:200]
     if not res.get("level_ok", True):
         s = min(s, 40)
-    return {"score": s, "reason": (res.get("reason") or "")[:200], "pay": res.get("pay") or "not listed",
+    if res.get("onsite_abroad") and not res.get("sponsorship"):
+        s = min(s, 55)
+        reason += " (onsite abroad, no sponsorship)"
+    return {"score": s, "reason": reason, "pay": res.get("pay") or "not listed",
             "rounds": res.get("rounds") or "not listed",
             "contact_email": (res.get("contact_email") or "").strip().lower(),
             "domain": (res.get("domain") or "").strip().lower().removeprefix("www.")}

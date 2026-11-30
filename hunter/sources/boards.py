@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import requests
 
-from ..common import COMPANIES, job_id, log, now_ist, strip_html
+from ..common import COMPANIES, job_id, log, now_ist, strip_html, to_iso
 
 UA = {"User-Agent": "hunter-job-agent/1.0 (personal job search)"}
 
@@ -19,7 +19,7 @@ def _get(url, params=None):
 def _job(source, company, title, location, url, desc, posted):
     return {"id": job_id(url), "source": source, "company": company, "title": title or "",
             "location": location or "", "url": url, "description": strip_html(desc)[:8000],
-            "posted_at": posted or "", "found_at": now_ist().isoformat()}
+            "posted_at": to_iso(posted), "found_at": now_ist().isoformat()}
 
 
 def greenhouse(slug):
@@ -31,7 +31,7 @@ def greenhouse(slug):
     for j in data.get("jobs", []):
         company = j.get("company_name") or company
         out.append(_job("greenhouse", company, j.get("title"), (j.get("location") or {}).get("name"),
-                        j.get("absolute_url"), j.get("content"), j.get("updated_at")))
+                        j.get("absolute_url"), j.get("content"), j.get("first_published") or j.get("updated_at")))
     return out
 
 

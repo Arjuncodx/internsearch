@@ -37,6 +37,7 @@ jobs:
         env:
           HUNTER_MAX_SCORE: ${{ inputs.quick && '3' || '' }}
           HUNTER_MAX_PACKS: ${{ inputs.quick && '2' || '' }}
+          HUNTER_FORCE_ALL: ${{ inputs.quick && '1' || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}

@@ -8,7 +8,7 @@ from urllib.parse import quote
 import requests
 
 from .common import DATA, ROOT, env, log, now_ist, today_str
-from .filtering import region
+from .filtering import posted_label, region
 
 
 def whatsapp(text):
@@ -84,12 +84,12 @@ def digest(con, mode):
                           score DESC LIMIT 150""").fetchall()
     L = [f"# Hunter digest - {now_ist():%d %b %Y %H:%M} IST", "",
          f"Mode: **{mode}**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.", "",
-         "| Score | Status | Company | Role | Location | Pay | Rounds | Contact | Link |",
-         "|---|---|---|---|---|---|---|---|---|"]
+         "| Score | Posted | Status | Company | Role | Location | Pay | Rounds | Contact | Link |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
     for j in rows:
         cell = lambda v: (v or "").replace("|", "/").replace("\n", " ")[:60]
         pack = f" [pack]({j['pack_dir']}/README.md)" if j["pack_dir"] else ""
-        L.append(f"| {j['score']} | {j['status']} | {cell(j['company'])} | {cell(j['title'])}{pack} | {cell(j['location'])} "
+        L.append(f"| {j['score']} | {posted_label(j['posted_at'])} | {j['status']} | {cell(j['company'])} | {cell(j['title'])}{pack} | {cell(j['location'])} "
                  f"| {cell(j['pay'])} | {cell(j['rounds'])} | {cell(j['contact_email'])} | [open]({j['url']}) |")
     radar = skill_radar(con, 15)
     if radar:

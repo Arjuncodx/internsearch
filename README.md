@@ -1,4 +1,4 @@
-# Saran: personal job-hunting agent
+# Hunter: personal job-hunting agent
 
 Finds data/ML/AI/GIS internships and entry roles in India and abroad, scores each one against my profile,
 and builds a full **application pack** per job: a tailored one-page resume, an email, a portal cover note,
@@ -45,21 +45,21 @@ Repo → Settings → Secrets and variables → Actions → New repository secre
 | `GMAIL1_APP_PASSWORD`, `STUDENT_APP_PASSWORD` | sending later | same |
 | `CALLMEBOT_PHONE`, `CALLMEBOT_APIKEY` | WhatsApp report | callmebot.com → Free WhatsApp API. Phone like `+9198XXXXXXXX` |
 | `REVIEW_TO` | preview mode | your own email |
-| `SARAN_ALLOW_SEND` | live mode only | set to `yes` **only** when going live |
+| `HUNTER_ALLOW_SEND` | live mode only | set to `yes` **only** when going live |
 
 Missing secrets just skip that feature. Nothing breaks.
 
 ## Run locally
 ```
 pip install -r requirements.txt
-set SARAN_FORCE_ALL=1
-python -m saran discover          # fetch + filter only (no keys needed for most sources)
-python -m saran check-companies   # which company slugs exist
+set HUNTER_FORCE_ALL=1
+python -m hunter discover          # fetch + filter only (no keys needed for most sources)
+python -m hunter check-companies   # which company slugs exist
 set GEMINI_API_KEY=...            # then a full dry run:
-python -m saran run --report-now
+python -m hunter run --report-now
 ```
-Offline test with a fake LLM: `SARAN_FAKE=1 python tests/fake_run.py`
+Offline test with a fake LLM: `HUNTER_FAKE=1 python tests/fake_run.py`
 
 ## Going live (later, in this order)
 1. `mode: preview` + `REVIEW_TO`: real emails arrive in **my** inbox for 2-3 days. Check tone and accuracy.
-2. `mode: live` + secret `SARAN_ALLOW_SEND=yes`. Week 1 uses the warm-up caps (5 student / 10 per Gmail per day).
+2. `mode: live` + secret `HUNTER_ALLOW_SEND=yes`. Week 1 uses the warm-up caps (5 student / 10 per Gmail per day).

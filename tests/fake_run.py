@@ -1,10 +1,10 @@
-"""Offline end-to-end test: SARAN_FAKE=1 python tests/fake_run.py"""
+"""Offline end-to-end test: HUNTER_FAKE=1 python tests/fake_run.py"""
 import os, sys
-os.environ["SARAN_FAKE"] = "1"
+os.environ["HUNTER_FAKE"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from saran import pipeline, filtering
-from saran.common import job_id, now_ist
-from saran.db import connect, upsert_job
+from hunter import pipeline, filtering
+from hunter.common import job_id, now_ist
+from hunter.db import connect, upsert_job
 
 SAMPLES = [
     ("Acme Analytics", "Data Science Intern", "Chennai, India", "Python, SQL, ML models. Stipend Rs 20,000/month."),

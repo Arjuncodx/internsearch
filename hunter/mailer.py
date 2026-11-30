@@ -1,6 +1,6 @@
 """Sending (SMTP) and reply checking (IMAP) with Gmail app passwords.
 SAFETY: nothing is ever sent unless config mode is 'preview' or 'live'.
-'live' additionally needs the secret SARAN_ALLOW_SEND=yes."""
+'live' additionally needs the secret HUNTER_ALLOW_SEND=yes."""
 import email
 import imaplib
 import smtplib
@@ -17,8 +17,8 @@ class SendingLocked(Exception):
 
 def sending_mode():
     mode = CONFIG.get("mode", "dry_run")
-    if mode == "live" and env("SARAN_ALLOW_SEND") != "yes":
-        log.warning("mode=live but SARAN_ALLOW_SEND is not 'yes' -> forcing dry_run")
+    if mode == "live" and env("HUNTER_ALLOW_SEND") != "yes":
+        log.warning("mode=live but HUNTER_ALLOW_SEND is not 'yes' -> forcing dry_run")
         return "dry_run"
     return mode if mode in ("dry_run", "preview", "live") else "dry_run"
 
@@ -41,7 +41,7 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
         to_addr = env("REVIEW_TO")
         if not to_addr:
             raise SendingLocked("preview mode needs REVIEW_TO secret")
-        subject = f"[SARAN PREVIEW -> {real_to}] {subject}"
+        subject = f"[HUNTER PREVIEW -> {real_to}] {subject}"
     pw = password(acc)
     if not pw:
         raise SendingLocked(f"no app password for {acc['id']}")

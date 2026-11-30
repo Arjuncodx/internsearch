@@ -7,7 +7,7 @@ import requests
 
 from ..common import CONFIG, env, job_id, log, now_ist, strip_html
 
-UA = {"User-Agent": "saran-job-agent/1.0 (personal job search)"}
+UA = {"User-Agent": "hunter-job-agent/1.0 (personal job search)"}
 
 
 def _kw_ok(text):
@@ -104,7 +104,7 @@ def jsearch():
         log.info("RAPIDAPI_KEY missing, skipping JSearch")
         return []
     cfg = CONFIG["jsearch"]
-    if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("SARAN_FORCE_ALL"):
+    if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("HUNTER_FORCE_ALL"):
         return []
     out = []
     for q in cfg["queries"]:

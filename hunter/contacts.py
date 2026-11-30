@@ -12,7 +12,7 @@ GOOD = ["career", "job", "hr", "talent", "recruit", "hiring", "people", "intern"
 BAD = ["noreply", "no-reply", "donotreply", "support", "sales", "privacy", "abuse", "legal", "billing",
        "press", "media", "security", "grievance", "invest", "example", "sentry", "wixpress", "domain.com"]
 PATHS = ["", "/careers", "/careers/", "/jobs", "/contact", "/contact-us", "/about", "/join-us"]
-UA = {"User-Agent": "Mozilla/5.0 (saran personal job search)"}
+UA = {"User-Agent": "Mozilla/5.0 (hunter personal job search)"}
 
 
 def valid_syntax(addr):

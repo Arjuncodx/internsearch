@@ -1,10 +1,10 @@
 # ---------------------------------------------------------------
-# Saran config. Edit freely; secrets live in GitHub Actions secrets.
+# Hunter config. Edit freely; secrets live in GitHub Actions secrets.
 # ---------------------------------------------------------------
 
 # dry_run = build everything (resumes, emails, packs, report) but NEVER send anything.
 # preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
-# live    = real sending. Also needs the secret SARAN_ALLOW_SEND=yes, so it can't happen by accident.
+# live    = real sending. Also needs the secret HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
 mode: dry_run
 preview_per_day: 5
 

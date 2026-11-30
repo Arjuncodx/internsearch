@@ -13,9 +13,9 @@ DATA = ROOT / "data"
 OUT = ROOT / "out"
 IST = timezone(timedelta(hours=5, minutes=30))
 
-logging.basicConfig(level=os.environ.get("SARAN_LOG", "INFO"),
+logging.basicConfig(level=os.environ.get("HUNTER_LOG", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("saran")
+log = logging.getLogger("hunter")
 
 
 def load_yaml(name):
@@ -29,7 +29,7 @@ MASTER = load_yaml("profile/master.yaml")
 
 
 def now_ist():
-    fake = os.environ.get("SARAN_NOW")  # for tests: "2026-12-01T10:00"
+    fake = os.environ.get("HUNTER_NOW")  # for tests: "2026-12-01T10:00"
     if fake:
         return datetime.fromisoformat(fake).replace(tzinfo=IST)
     return datetime.now(IST)
@@ -63,4 +63,4 @@ def env(name, default=None):
 
 
 def fake_mode():
-    return env("SARAN_FAKE") == "1"
+    return env("HUNTER_FAKE") == "1"

@@ -1,4 +1,4 @@
-"""Gemini wrapper (REST, no SDK). SARAN_FAKE=1 swaps in a deterministic fake for tests."""
+"""Gemini wrapper (REST, no SDK). HUNTER_FAKE=1 swaps in a deterministic fake for tests."""
 import json
 import re
 import time

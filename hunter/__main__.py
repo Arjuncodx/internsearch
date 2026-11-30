@@ -1,9 +1,9 @@
 """Usage:
-  python -m saran run                 # full cycle: discover -> score -> packs -> send* -> replies -> report
-  python -m saran run --report-now    # also force today's WhatsApp report
-  python -m saran discover            # only fetch + filter (no LLM)
-  python -m saran check-companies     # which board slugs in companies.yaml exist
-  python -m saran report              # rebuild DIGEST.md + send WhatsApp report now
+  python -m hunter run                 # full cycle: discover -> score -> packs -> send* -> replies -> report
+  python -m hunter run --report-now    # also force today's WhatsApp report
+  python -m hunter discover            # only fetch + filter (no LLM)
+  python -m hunter check-companies     # which board slugs in companies.yaml exist
+  python -m hunter report              # rebuild DIGEST.md + send WhatsApp report now
 * sending only happens when config mode is preview/live (default dry_run never sends)."""
 import sys
 
@@ -17,7 +17,7 @@ from .sources import boards
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
     con = connect()
-    log.info("Saran %s | mode=%s", cmd, sending_mode())
+    log.info("Hunter %s | mode=%s", cmd, sending_mode())
     if cmd == "run":
         pipeline.discover(con)
         pipeline.score(con)

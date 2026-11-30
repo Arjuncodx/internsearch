@@ -5,7 +5,7 @@ import requests
 
 from ..common import COMPANIES, job_id, log, now_ist, strip_html
 
-UA = {"User-Agent": "saran-job-agent/1.0 (personal job search)"}
+UA = {"User-Agent": "hunter-job-agent/1.0 (personal job search)"}
 
 
 def _get(url, params=None):

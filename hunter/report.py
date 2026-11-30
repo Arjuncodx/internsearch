@@ -54,7 +54,7 @@ def build_text(con, mode):
     found = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=?", (day,)).fetchone()["n"]
     matched = con.execute("SELECT COUNT(*) n FROM jobs WHERE substr(found_at,1,10)=? AND score>=70", (day,)).fetchone()["n"]
 
-    L = [f"*SARAN - {now_ist():%d %b %Y}* (mode: {mode})",
+    L = [f"*HUNTER - {now_ist():%d %b %Y}* (mode: {mode})",
          f"Found today: {found} | strong matches: {matched}"]
     if replies:
         L.append("\n*REPLIES*")
@@ -82,7 +82,7 @@ def digest(con, mode):
     rows = con.execute("""SELECT * FROM jobs WHERE status IN ('ready','manual','sent','replied')
                           ORDER BY CASE status WHEN 'replied' THEN 0 WHEN 'ready' THEN 1 WHEN 'manual' THEN 2 ELSE 3 END,
                           score DESC LIMIT 150""").fetchall()
-    L = [f"# Saran digest - {now_ist():%d %b %Y %H:%M} IST", "",
+    L = [f"# Hunter digest - {now_ist():%d %b %Y %H:%M} IST", "",
          f"Mode: **{mode}**. Packs (email, cover note, interview prep) are in `packs/`; resume PDFs are in the run's artifacts.", "",
          "| Score | Status | Company | Role | Location | Pay | Rounds | Contact | Link |",
          "|---|---|---|---|---|---|---|---|---|"]

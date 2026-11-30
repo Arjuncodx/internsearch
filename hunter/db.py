@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
 def connect():
     DATA.mkdir(exist_ok=True)
-    con = sqlite3.connect(DATA / "saran.db")
+    con = sqlite3.connect(DATA / "hunter.db")
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     return con

@@ -10,7 +10,7 @@ def fetch_all():
         log.info("Adzuna keys missing, skipping")
         return []
     cfg = CONFIG["adzuna"]
-    if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("SARAN_FORCE_ALL"):
+    if now_ist().hour not in cfg.get("run_hours", range(24)) and not env("HUNTER_FORCE_ALL"):
         return []
     out = []
     for q in cfg["queries"]:

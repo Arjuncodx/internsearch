@@ -84,7 +84,12 @@ def strip_html(text):
 
 
 def env(name, default=None):
+    """Environment value with common paste mistakes removed (spaces/new lines, quotes, a leading 'NAME=')."""
     v = os.environ.get(name)
+    if v:
+        v = v.strip().strip("\"'").strip()
+        if v.upper().startswith(name.upper() + "="):
+            v = v.split("=", 1)[1].strip().strip("\"'").strip()
     return v if v not in (None, "") else default
 
 

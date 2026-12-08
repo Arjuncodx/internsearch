@@ -126,6 +126,42 @@ def push_state():
     print("Uploaded your data and resume (encrypted) to the 'state' branch.")
 
 
+# ---------------------------------------------------------------- local viewer (start.bat)
+def view(port=8001):
+    """Open the latest cloud results on this PC at http://127.0.0.1:<port>: download state.enc from the 'state'
+    branch, decrypt it into cloud_view/ (git-ignored), build the same password-locked website and serve it locally.
+    Searching keeps running on GitHub; this only shows it."""
+    import http.server
+    import re
+    import socketserver
+    import sys
+    import webbrowser
+    from functools import partial
+
+    vdir = ROOT / "cloud_view"
+    vdir.mkdir(exist_ok=True)
+    git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, check=True, capture_output=True)
+    print("Downloading the latest results from GitHub...")
+    git("fetch", "-q", "origin", "state")
+    (vdir / "state.enc").write_bytes(git("show", "origin/state:state.enc").stdout)
+    url = git("remote", "get-url", "origin").stdout.decode().strip()
+    repo = re.sub(r"^.*github\.com[/:]|\.git$", "", url)
+    env_ = {**os.environ, "HUNTER_HOME": str(vdir), "HUNTER_DELIVERY": "drafts", "GITHUB_REPOSITORY": repo,
+            "HUNTER_NO_SCHEDULE": "1"}
+    dist = ROOT / "web" / "dist-static"
+    subprocess.run("npm run build --silent", cwd=ROOT / "web", shell=True, check=True, capture_output=True,
+                   env={**os.environ, "VITE_STATIC": "1"})
+    py = [sys.executable, "-m", "hunter"]
+    subprocess.run(py + ["cloud-load", str(vdir / "state.enc")], cwd=ROOT, env=env_, check=True, capture_output=True)
+    subprocess.run(py + ["site", str(dist)], cwd=ROOT, env=env_, check=True, capture_output=True)
+    handler = partial(http.server.SimpleHTTPRequestHandler, directory=str(dist))
+    handler.log_message = lambda *a: None
+    with socketserver.TCPServer(("127.0.0.1", port), handler) as srv:
+        print(f"InternSearch: http://127.0.0.1:{port}  (latest results from GitHub; close this window to stop)")
+        webbrowser.open(f"http://127.0.0.1:{port}/")
+        srv.serve_forever()
+
+
 # ---------------------------------------------------------------- static website data
 def _site_urls(client):
     urls = ["/api/overview", "/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info",

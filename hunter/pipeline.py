@@ -41,7 +41,18 @@ def expire_old(con):
 
 
 def refilter_existing(con):
-    """Run today's rule filter on open jobs, so new rules also apply to jobs found before they existed."""
+    """Run today's rule filter on open jobs, so new rules also apply to jobs found before they existed.
+    Rule-rejected jobs that today's rules accept (e.g. a place name added) are reopened."""
+    for r in con.execute("SELECT * FROM jobs WHERE status='rejected' AND (note LIKE 'located outside%' OR "
+                         "note LIKE 'remote, but%' OR note='role not in target list')").fetchall():
+        j = dict(r)
+        j["title"], j["description"] = j.get("title") or "", j.get("description") or ""
+        if filtering.check(j)[0]:
+            con.execute("UPDATE jobs SET status='new', note='' WHERE id=?", (j["id"],))
+    for co in bad_companies(con):
+        for r in con.execute("SELECT id, company FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
+            if _co(r["company"]) == co:
+                con.execute("UPDATE jobs SET status='rejected', note='same company: charged fees / course / scam before' WHERE id=?", (r["id"],))
     notes = {}
     for r in con.execute("SELECT * FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
         j = dict(r)
@@ -56,6 +67,34 @@ def refilter_existing(con):
         log.info("re-filter: rejected %d existing jobs (%s)", sum(notes.values()),
                  ", ".join(f"{k}: {v}" for k, v in notes.items()))
     return sum(notes.values())
+
+
+# ---------------------------------------------------------------- fee-charging companies
+_FRAUD_NOTE = ("pay", "scam", "course")
+
+
+def _co(company):
+    return filtering.norm_key(company, "").split("|")[0]
+
+
+def bad_companies(con):
+    """Companies with any posting rejected for fees / scam / course: every posting from them is blocked."""
+    out = set()
+    for r in con.execute("SELECT company, note FROM jobs WHERE status='rejected'"):
+        n = (r["note"] or "").lower()
+        if any(w in n for w in _FRAUD_NOTE) and _co(r["company"]):
+            out.add(_co(r["company"]))
+    return out
+
+
+def block_company(con, company, why):
+    n = 0
+    for r in con.execute("SELECT id, company FROM jobs WHERE status NOT IN ('rejected','expired')").fetchall():
+        if _co(r["company"]) == _co(company):
+            con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (f"same company: {why}", r["id"]))
+            n += 1
+    if n:
+        log.info("blocked %d more postings from %s (%s)", n, company, why)
 
 
 # ---------------------------------------------------------------- discover
@@ -75,6 +114,7 @@ def discover(con, sources=None):
         except Exception as e:
             log.warning("source %s failed: %s", name, e)
     known = {r["nkey"] for r in con.execute("SELECT nkey FROM jobs WHERE nkey!=''")}
+    blocked = bad_companies(con)
     new = rejected = 0
     for j in found:
         j["nkey"] = filtering.norm_key(j["company"], j["title"])
@@ -84,6 +124,8 @@ def discover(con, sources=None):
         if upsert_job(con, j):
             known.add(j["nkey"])
             ok, why = filtering.check(j)
+            if ok and _co(j["company"]) in blocked:
+                ok, why = False, "same company: charged fees / course / scam before"
             if not ok:
                 con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (why, j["id"]))
                 rejected += 1
@@ -149,6 +191,8 @@ def score(con):
             con.execute("UPDATE jobs SET status='rejected', note=?, score=?, reason=?, score_version=?, scored_at=? WHERE id=?",
                         (s["reject"], total, s["reason"], scoring.SCORING_VERSION, now_ist().isoformat(), j["id"]))
             log.info("AI rejected %s | %s: %s", j["company"], j["title"][:60], s["reject"])
+            if any(w in s["reject"].lower() for w in _FRAUD_NOTE):
+                block_company(con, j["company"], s["reject"])
             n += 1
             continue
         if again:  # keep the job's place in the flow; only drop it if it no longer qualifies

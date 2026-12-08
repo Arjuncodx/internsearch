@@ -286,7 +286,7 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
                      next(env(k) for k in _OAI_KEYS if env(k)).startswith("gsk_") else "Grok")
             _oai_only = True
             return _ask_oai(prompt, temperature)
-        except LLMBusy:
+        except (LLMBusy, RuntimeError):  # Gemini overloaded / model gone: Groq answers this one
             return _ask_oai(prompt, temperature)
     return _ask_gemini(prompt, temperature, kind)
 

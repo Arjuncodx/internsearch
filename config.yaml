@@ -55,6 +55,11 @@ roles:
     - analytics
     - deep learning
     - computer vision
+    - artificial intelligence
+    - "ai intern"
+    - "ml intern"
+    - " ai&"
+    - " ai &"
     - ocr
     - document ai
     - automation
@@ -139,7 +144,15 @@ locations:
                 delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
                 bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun,
                 bhubaneswar, visakhapatnam, vizag, mysore, mysuru, mangalore, salem, tirunelveli, karnataka,
-                maharashtra, telangana, tamil nadu, kerala, gujarat]
+                maharashtra, telangana, tamil nadu, kerala, gujarat, andhra pradesh, madhya pradesh, uttar pradesh,
+                west bengal, rajasthan, haryana, punjab, bihar, odisha, orissa, assam, jharkhand, chhattisgarh,
+                uttarakhand, himachal, goa, tripura, meghalaya, manipur, nagaland, mizoram, sikkim, arunachal,
+                jammu, kashmir, ladakh, puducherry, pondicherry, new delhi, ncr, ghaziabad, faridabad, navi mumbai,
+                thane, surat, vadodara, rajkot, gandhinagar, nashik, aurangabad, solapur, kolhapur, amravati,
+                vijayawada, guntur, warangal, tirupati, madurai, erode, tiruppur, thanjavur, kanpur, varanasi,
+                prayagraj, agra, meerut, patna, ranchi, guwahati, shillong, siliguri, durgapur, cuttack, jamshedpur,
+                udaipur, jodhpur, ludhiana, amritsar, jalandhar, srinagar, jammu, shimla, panaji, kozhikode, calicut,
+                thrissur, kollam, manipal, hubli, belgaum, belagavi, davangere, gulbarga, mehsana, anand, bharuch]
   tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore]
   remote_words: [remote, work from home, wfh, anywhere, distributed]
   foreign_words: [united states, " usa", " us)", "(us", "u.s.", us timezone, americas, canada, europe, " eu", " uk", united kingdom,
@@ -156,18 +169,14 @@ adzuna:
 
 jsearch:                          # Google Jobs via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
   base: "https://jsearch.p.rapidapi.com"
-  paths: ["/search", "/search-v2", "/job-search", "/search-jobs"]
-  queries:
-    - {q: "AI engineer intern", country: in}
-    - {q: "machine learning intern", country: in}
-    - {q: "generative AI intern", country: in}
-    - {q: "LLM engineer intern", country: in}
-    - {q: "RAG LLM developer fresher", country: in}
-    - {q: "AI engineer fresher", country: in}
-    - {q: "NLP intern", country: in}
-    - {q: "data science intern", country: in}
-    - {q: "python AI developer fresher", country: in}
-    - {q: "remote AI engineer intern", country: in}
+  paths: ["/search-v2", "/search"]
+  queries:                        # free plan = 200 calls/month: 6 queries, at most once per 20 h (~180/month)
+    - {q: "AI ML intern in India", country: in}
+    - {q: "generative AI LLM intern in India", country: in}
+    - {q: "AI engineer fresher in India", country: in}
+    - {q: "machine learning engineer fresher in India", country: in}
+    - {q: "data science intern in India", country: in}
+    - {q: "python developer AI fresher in Chennai", country: in}
   date_posted: week
   pages: 1
   run_hours: [9, 15]

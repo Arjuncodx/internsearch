@@ -60,8 +60,8 @@ class Runner:
             pipeline.RUN_DEADLINE = time.time() + 40 * 60  # module default is set at import time
             pipeline.SCORE_PER_RUN = max_score
             last = meta_get(con, "last_jsearch", "")
-            # JSearch free tier is ~200 calls/month (10 per search): run it at most every 6 hours
-            if not last or (now_ist() - datetime.fromisoformat(last)).total_seconds() > 6 * 3600:
+            # JSearch free tier is 200 calls/month (6 per search): run it at most every 20 hours
+            if env("RAPIDAPI_KEY") and (not last or (now_ist() - datetime.fromisoformat(last)).total_seconds() > 20 * 3600):
                 os.environ["HUNTER_FORCE_ALL"] = "1"
                 meta_set(con, "last_jsearch", now_ist().isoformat())
             else:

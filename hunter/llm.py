@@ -45,6 +45,7 @@ def _has_oai():
     return any(env(k) for k in _OAI_KEYS)
 
 
+_gemini_busy = 0  # Gemini calls this run that ended busy / timed out
 _oai_only = False  # set once Gemini's quota is used up: the rest of the run goes to Grok/Groq
 
 
@@ -150,7 +151,8 @@ class _QualityUnavailable(Exception):
 def reset_run():
     """Web app: each search is a fresh run (call budget, failed-model lists, provider switch)."""
     global _calls, _fails_in_row, _oai_only, _key_name
-    _calls = _fails_in_row = 0
+    global _gemini_busy
+    _calls = _fails_in_row = _gemini_busy = 0
     _oai_only, _key_name = False, "free"
     for v in _bad.values():
         v.clear()
@@ -286,7 +288,12 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
                      next(env(k) for k in _OAI_KEYS if env(k)).startswith("gsk_") else "Grok")
             _oai_only = True
             return _ask_oai(prompt, temperature)
-        except (LLMBusy, RuntimeError):  # Gemini overloaded / model gone: Groq answers this one
+        except (LLMBusy, RuntimeError) as e:  # Gemini overloaded / model gone: Groq answers this one
+            global _gemini_busy
+            _gemini_busy += 1
+            if _gemini_busy >= 2:  # busy twice: don't wait on Gemini's timeouts for every job
+                log.info("Gemini busy (%s): using Groq for the rest of this run", e)
+                _oai_only = True
             return _ask_oai(prompt, temperature)
     return _ask_gemini(prompt, temperature, kind)
 

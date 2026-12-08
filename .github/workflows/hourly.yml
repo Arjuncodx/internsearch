@@ -1,0 +1,102 @@
+name: hourly
+
+# Every hour: find -> filter -> rank -> write applications -> Gmail drafts -> report email -> website.
+# NOTHING is ever sent to a company from here: applications wait in Gmail Drafts until you press Send.
+# The repo is public, so the job database, your resume and answers are kept encrypted (WEB_PASSWORD) on the
+# 'state' branch, and the website data is encrypted too. Logs are kept inside the encrypted state, not printed.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: hourly
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      HUNTER_DELIVERY: drafts
+      WEB_PASSWORD: ${{ secrets.WEB_PASSWORD }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+      ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+      ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -q -r requirements.txt
+
+      - name: Load saved state (encrypted)
+        id: load
+        run: |
+          set +e; git ls-remote --exit-code --heads origin state > /dev/null; rc=$?; set -e
+          if [ $rc -eq 0 ]; then git fetch -q --depth=1 origin state && git show origin/state:state.enc > state.enc
+          elif [ $rc -ne 2 ]; then echo "could not reach the state branch, stopping so nothing is overwritten"; exit 1; fi
+          python -m hunter cloud-load state.enc 2>&1 | tail -n 1
+
+      - name: Search and prepare applications
+        timeout-minutes: 45
+        run: |
+          echo "SITE_URL=https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/" >> "$GITHUB_ENV"
+          export SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+          mkdir -p out
+          # details go to out/run.log, saved inside the encrypted state (this log page is public)
+          python -m hunter run > out/run.log 2>&1 && echo "run finished" || echo "run failed (details in the encrypted log)"
+
+      - name: Save state (encrypted)
+        if: always() && steps.load.outcome == 'success'
+        run: |
+          python -m hunter cloud-save state.enc > /dev/null 2>&1
+          mkdir -p /tmp/state && cp state.enc /tmp/state/ && cd /tmp/state
+          git init -q -b state && git add state.enc
+          git -c user.name=internsearch -c user.email=internsearch@users.noreply.github.com commit -q -m "state"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" state
+
+      - uses: actions/setup-node@v4
+        if: always() && steps.load.outcome == 'success'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build website (data encrypted)
+        if: always() && steps.load.outcome == 'success'
+        run: |
+          cd web && npm ci --no-audit --no-fund --silent && VITE_STATIC=1 npm run build --silent > /dev/null && cd ..
+          python -m hunter site web/dist-static > /dev/null 2>&1
+          test -s web/dist-static/data.enc
+
+      - uses: actions/upload-pages-artifact@v3
+        if: always() && steps.load.outcome == 'success'
+        with:
+          path: web/dist-static
+
+      - id: deploy
+        if: always() && steps.load.outcome == 'success'
+        uses: actions/deploy-pages@v4
+
+      - name: Keep the hourly schedule switched on
+        if: always() && steps.load.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/hourly.yml/enable" > /dev/null 2>&1 || true

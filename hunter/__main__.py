@@ -1,5 +1,6 @@
 """Usage:
-  python -m hunter run                 # full cycle: discover -> score -> packs -> send* -> replies -> report
+  python -m hunter run                 # one cycle: find -> filter -> rank -> apply* -> replies -> report email
+  python -m hunter loop                # the same cycle every hour, forever (no web app needed)
   python -m hunter run --report-now    # also force today's WhatsApp report
   python -m hunter discover            # only fetch + filter (no LLM)
   python -m hunter check-companies     # which board slugs in companies.yaml exist
@@ -18,6 +19,14 @@ from .sources import boards
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd.startswith("cloud-") or cmd == "site":  # GitHub Actions mode, see hunter/cloud.py
+        from . import cloud
+        arg = argv[2] if len(argv) > 2 else ""
+        {"cloud-load": lambda: cloud.load_state(arg or "state.enc"),
+         "cloud-save": lambda: cloud.save_state(arg or "state.enc"),
+         "cloud-push": cloud.push_state,
+         "site": lambda: cloud.build_site(arg or "web/dist")}[cmd]()
+        return
     if cmd == "web":
         from . import web
         print("InternSearch running at http://127.0.0.1:8000  (Ctrl+C to stop)")
@@ -27,15 +36,20 @@ def main(argv):
     llm.use_db(con)  # paid-key daily call counter lives in the meta table
     log.info("Hunter %s | mode=%s", cmd, sending_mode())
     if cmd == "run":
-        pipeline.discover(con)
-        pipeline.score(con)
-        pipeline.build_packs(con)
-        pipeline.send(con)
-        pipeline.followups(con)
-        pipeline.check_replies(con)
-        text = pipeline.daily_report(con, force="--report-now" in argv)
+        text = pipeline.run_cycle(con, force_report="--report-now" in argv)
         if text:
             print(text)
+    elif cmd == "loop":  # hourly, no web app needed
+        import time
+        from .common import CONFIG
+        every = (CONFIG.get("schedule") or {}).get("every_minutes", 60)
+        while True:
+            llm.reset_run()
+            try:
+                pipeline.run_cycle(con)
+            except Exception:
+                log.exception("run failed; next run in %d min", every)
+            time.sleep(every * 60)
     elif cmd == "discover":
         pipeline.discover(con)
     elif cmd == "check-companies":

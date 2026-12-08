@@ -6,10 +6,16 @@ venv/
 *.env
 token.json
 credentials.json
-out/resumes/
-out/whatsapp_*.txt
 *.pdf
-!profile/resumes/*.pdf
+# private: never pushed to GitHub (the repo is public)
 data/
+out/
+vault/
+packs/
+DIGEST.md
+profile/resumes/
+profile/answers.yaml
 web/node_modules/
 web/dist/
+web/dist-static
+state.enc

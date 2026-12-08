@@ -8,9 +8,17 @@ from pathlib import Path
 
 import yaml
 
+try:  # use the Windows/macOS certificate store (works behind antivirus HTTPS scanning and proxies)
+    import truststore
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-OUT = ROOT / "out"
+HOME = Path(os.environ.get("HUNTER_HOME") or ROOT)  # tests point this at a temp folder
+DATA = HOME / "data"
+OUT = HOME / "out"
+VAULT = HOME / "vault"   # private documents + every application sent (never committed)
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -28,7 +36,8 @@ def _load_dotenv(path):
             os.environ.setdefault(k.strip(), v)
 
 
-_load_dotenv(ROOT / ".env")
+if os.environ.get("HUNTER_FAKE") != "1":  # tests/demo never see your real keys or Gmail password
+    _load_dotenv(ROOT / ".env")
 
 logging.basicConfig(level=os.environ.get("HUNTER_LOG", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")

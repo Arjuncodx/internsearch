@@ -1,35 +1,122 @@
 """Local web app:  python -m hunter web   ->  http://127.0.0.1:8000
 
-A JSON API over data/hunter.db plus the built React UI (web/dist). Runs only on this machine.
-"""
+A JSON API over data/hunter.db plus the built React UI (web/dist). Listens on this computer only (127.0.0.1).
+While it is open it also runs the full cycle every hour (find -> filter -> rank -> apply -> report)."""
 import collections
+import json
 import logging
-import os
+import shutil
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import filtering, llm, pipeline
+from . import filtering, llm, mailer, pack, pipeline
+from .common import CONFIG, HOME, MASTER, OUT, ROOT, VAULT, env, log, now_ist, today_str
+from .db import connect, event, meta_get, meta_set
 from .sources import boards
-from .common import CONFIG, MASTER, ROOT, env, log, now_ist
-from .db import connect, meta_get, meta_set
 
 DIST = ROOT / "web" / "dist"
 RESUME = ROOT / "profile" / "resumes" / "resume_main.pdf"
-OPEN = ("scored", "queued", "ready", "manual")
+DOCS = VAULT / "documents"
+OPEN = ("scored", "queued", "ready", "approval", "needs_info", "manual")
 USER_STATUSES = ("", "saved", "applied", "interview", "offer", "rejected", "hidden")
 COLS = ("id, source, company, title, location, url, posted_at, found_at, score, reason, pay, rounds, contact_email, "
         "domain, region, status, kind, competition, comp_why, company_type, work_mode, summary, applicants, "
-        "user_status, user_note")
+        "user_status, user_note, note, needs_info, sent_at, vault_dir, packed_at, draft_id")
 
-app = FastAPI(title="InternSearch", docs_url="/api/docs")
+app = FastAPI(title="InternSearch", docs_url=None, redoc_url=None, openapi_url=None)
 
 
-# ---------------------------------------------------------------- live search runner
+# ---------------------------------------------------------------- password login (when WEB_PASSWORD is set)
+# On your own PC (no WEB_PASSWORD) the site is open, it only listens on 127.0.0.1.
+# On the cloud server WEB_PASSWORD is set: every page and API call needs a login cookie.
+import asyncio  # noqa: E402
+import hashlib  # noqa: E402
+import hmac  # noqa: E402
+import secrets  # noqa: E402
+
+from fastapi import Request  # noqa: E402
+from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
+
+SESSION_DAYS = 30
+_FAILS = collections.defaultdict(list)  # ip -> failed login times
+
+
+def _secret():
+    f = HOME / "data" / "session_secret"
+    if not f.exists():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(secrets.token_hex(32))
+    return (f.read_text().strip() + (env("WEB_PASSWORD") or "")).encode()
+
+
+def _token(exp):
+    return f"{exp}.{hmac.new(_secret(), str(exp).encode(), hashlib.sha256).hexdigest()}"
+
+
+def _valid(tok):
+    try:
+        exp, _sig = (tok or "").split(".", 1)
+        return int(exp) > time.time() and hmac.compare_digest(tok, _token(int(exp)))
+    except ValueError:
+        return False
+
+
+LOGIN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InternSearch - sign in</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#e9eaf0;font-family:Inter,Segoe UI,system-ui,sans-serif;color:#0f172a}
+form{background:#fff;border-radius:28px;padding:36px;width:min(360px,86vw);box-shadow:0 1px 2px #0001}
+h1{font-size:22px;margin:0 0 6px;font-weight:600}p{margin:0 0 22px;color:#64748b;font-size:14px}
+input{width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px;font-size:15px;outline:none}
+input:focus{border-color:#8f84f5;box-shadow:0 0 0 3px #e6e2ff}
+button{margin-top:14px;width:100%;border:0;border-radius:999px;background:#23262b;color:#fff;padding:13px;font-size:15px;cursor:pointer}
+.err{color:#e11d48;font-size:13px;margin-top:10px}</style></head><body>
+<form method="post" action="/api/login"><h1>InternSearch</h1><p>Sign in to review and approve your applications.</p>
+<input type="password" name="password" placeholder="Password" autofocus required><button>Sign in</button>__ERR__</form></body></html>"""
+
+
+@app.middleware("http")
+async def _auth(request: Request, call_next):
+    if not env("WEB_PASSWORD") or request.url.path in ("/api/login",):
+        return await call_next(request)
+    if _valid(request.cookies.get("is_session")):
+        return await call_next(request)
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": "sign in first"}, status_code=401)
+    return HTMLResponse(LOGIN_PAGE.replace("__ERR__", ""), status_code=200)
+
+
+@app.post("/api/login", include_in_schema=False)
+async def login(request: Request, password: str = Form("")):
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+    _FAILS[ip] = [t for t in _FAILS[ip] if t > time.time() - 900]
+    if len(_FAILS[ip]) >= 8:
+        return HTMLResponse(LOGIN_PAGE.replace("__ERR__", '<div class="err">Too many tries. Wait 15 minutes.</div>'), status_code=429)
+    want = env("WEB_PASSWORD") or ""
+    if not want or not hmac.compare_digest(password.encode(), want.encode()):
+        _FAILS[ip].append(time.time())
+        await asyncio.sleep(1)
+        return HTMLResponse(LOGIN_PAGE.replace("__ERR__", '<div class="err">Wrong password.</div>'), status_code=401)
+    _FAILS.pop(ip, None)
+    r = RedirectResponse("/", status_code=303)
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    r.set_cookie("is_session", _token(int(time.time()) + SESSION_DAYS * 86400), max_age=SESSION_DAYS * 86400,
+                 httponly=True, secure=secure, samesite="lax")
+    return r
+
+
+@app.get("/api/logout", include_in_schema=False)
+def logout():
+    r = RedirectResponse("/", status_code=303)
+    r.delete_cookie("is_session")
+    return r
+
+
+# ---------------------------------------------------------------- runner + hourly schedule
 class Runner:
     def __init__(self):
         self.lock = threading.Lock()
@@ -37,44 +124,35 @@ class Runner:
         self.stage = "idle"
         self.started = self.finished = ""
         self.error = ""
-        self.lines = collections.deque(maxlen=200)
+        self.lines = collections.deque(maxlen=300)
 
     def emit(self, record):
         self.lines.append(f"{time.strftime('%H:%M:%S')} {record.getMessage()}")
 
-    def start(self, sources, max_score):
+    def start(self, target, *args, stage="running"):
         with self.lock:
             if self.running:
                 return False
-            self.running, self.error, self.stage = True, "", "starting"
+            self.running, self.error, self.stage = True, "", stage
             self.started, self.finished = now_ist().isoformat(), ""
             self.lines.clear()
-        threading.Thread(target=self._run, args=(sources, max_score), daemon=True).start()
+        threading.Thread(target=self._wrap, args=(target, args), daemon=True).start()
         return True
 
-    def _run(self, sources, max_score):
+    def _wrap(self, target, args):
         con = connect()
         llm.reset_run()
         llm.use_db(con)
         try:
-            pipeline.RUN_DEADLINE = time.time() + 40 * 60  # module default is set at import time
-            pipeline.SCORE_PER_RUN = max_score
-            last = meta_get(con, "last_jsearch", "")
-            # JSearch free tier is 200 calls/month (6 per search): run it at most every 20 hours
-            if env("RAPIDAPI_KEY") and (not last or (now_ist() - datetime.fromisoformat(last)).total_seconds() > 20 * 3600):
-                os.environ["HUNTER_FORCE_ALL"] = "1"
-                meta_set(con, "last_jsearch", now_ist().isoformat())
-            else:
-                os.environ.pop("HUNTER_FORCE_ALL", None)
-            self.stage = "finding jobs"
-            pipeline.discover(con, sources or None)
-            self.stage = "AI checking + scoring"
-            pipeline.score(con)
-            meta_set(con, "last_search", now_ist().isoformat())
+            target(con, *args)
             self.stage = "done"
-        except Exception as e:  # shown in the UI, run stays usable
-            log.exception("search failed")
+        except Exception as e:  # shown in the UI, the app stays usable
+            log.exception("run failed")
             self.error, self.stage = str(e), "failed"
+            try:
+                event(con, "error", f"Run failed: {e}")
+            except Exception:
+                pass
         finally:
             con.close()
             self.running, self.finished = False, now_ist().isoformat()
@@ -91,6 +169,40 @@ class _Tap(logging.Handler):
 log.addHandler(_Tap(level=logging.INFO))
 
 
+def _full_cycle(con, sources=None):
+    RUNNER.stage = "finding, checking and applying"
+    pipeline.run_cycle(con, sources=sources)
+
+
+def _every():
+    return int((CONFIG.get("schedule") or {}).get("every_minutes", 60))
+
+
+def _next_run(con):
+    last = meta_get(con, "last_run")
+    if not last:
+        return now_ist()
+    return datetime.fromisoformat(last) + timedelta(minutes=_every())
+
+
+def _scheduler():
+    """Starts a full cycle whenever the last one is older than schedule.every_minutes (and auto mode is on)."""
+    time.sleep(20)
+    while True:
+        try:
+            con = connect()
+            try:
+                on = meta_get(con, "auto_enabled", "1") == "1"
+                due = now_ist() >= _next_run(con)
+            finally:
+                con.close()
+            if on and due and not RUNNER.running:
+                RUNNER.start(_full_cycle, stage="hourly run")
+        except Exception as e:
+            log.warning("scheduler: %s", e)
+        time.sleep(60)
+
+
 def _rows(sql, args=()):
     con = connect()
     try:
@@ -99,23 +211,9 @@ def _rows(sql, args=()):
         con.close()
 
 
-# ---------------------------------------------------------------- API
-@app.get("/api/jobs")
-def jobs(min_score: int = 0, include_hidden: bool = False, include_abroad: bool = False):
-    """Every open job that passed the rule filter and the AI check. The UI filters/sorts client-side."""
-    rows = _rows(f"SELECT {COLS} FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}) AND COALESCE(score,0) >= ? "
-                 f"ORDER BY score DESC, found_at DESC", (*OPEN, min_score))
-    for r in rows:
-        r["company"] = _pretty(r["company"])
-        r["kind"] = r["kind"] or filtering.job_kind(r["title"])
-        r["competition"] = r["competition"] or "medium"
-        r["posted"] = filtering.posted_label(r["posted_at"])
-        r["origin"] = _origin(r["source"], r["url"])
-    if not include_hidden:
-        rows = [r for r in rows if r["user_status"] != "hidden"]
-    if not include_abroad:  # India / remote only
-        rows = [r for r in rows if r["region"] != "abroad" or r["work_mode"] == "remote"]
-    return rows
+def _pack(job_id):
+    f = OUT / "packs" / f"{job_id}.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
 _NAMES = {}
@@ -136,24 +234,123 @@ def _pretty(company):
 
 def _origin(source, url):
     s, u = (source or "").lower(), (url or "").lower()
+    if s.startswith("alert:"):
+        return s.split(":", 1)[1].capitalize() + " alert"
     for b in filtering.BOARD_SOURCES:
         if b in s:
             return "Company careers page"
+    if s.startswith("careers:"):
+        return "Company careers page"
     for p in filtering.MASS_PORTALS:
         if p in u or p in s:
             return p.capitalize()
-    if s.startswith("jsearch"):
-        return "Google Jobs"
-    return (source or "web").split(":")[0].capitalize()
+    names = {"jsearch": "Google Jobs", "unstop": "Unstop", "yc": "Y Combinator", "hn": "Hacker News", "hn-jobs": "Hacker News",
+             "weworkremotely": "We Work Remotely", "workingnomads": "Working Nomads", "remoteok": "RemoteOK"}
+    key = s.split(":")[0]
+    return names.get(key, (source or "web").split(":")[0].capitalize())
+
+
+def _job_out(r):
+    r["company"] = _pretty(r["company"])
+    r["kind"] = r.get("kind") or filtering.job_kind(r["title"])
+    r["competition"] = r.get("competition") or "medium"
+    r["posted"] = filtering.posted_label(r["posted_at"])
+    r["origin"] = _origin(r["source"], r["url"])
+    try:
+        r["needs_info"] = json.loads(r.get("needs_info") or "[]")
+    except ValueError:
+        r["needs_info"] = []
+    r["code"] = (r.get("id") or "")[:6].upper()  # short code for email commands (cloud mode)
+    if r.get("draft_id") and r.get("contact_email"):
+        r["draft_url"] = pipeline.draft_url(r["contact_email"])
+    return r
+
+
+# ---------------------------------------------------------------- overview (Today)
+@app.get("/api/overview")
+def overview(day: str = ""):
+    day = day or today_str()
+    con = connect()
+    try:
+        q = lambda sql, a=(): con.execute(sql, a).fetchone()[0]
+        counts = {
+            "found": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=?", (day,)),
+            "relevant": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status NOT IN ('rejected','expired','new')", (day,)),
+            "blocked": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status='rejected' AND (note LIKE '%pay%' "
+                         "OR note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%')", (day,)),
+            "filtered": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status='rejected'", (day,)),
+            "applied": q("SELECT COUNT(*) FROM emails WHERE day=? AND kind='initial' AND preview=0", (day,)),
+            "replies": q("SELECT COUNT(*) FROM replies WHERE substr(received_at,1,10)=?", (day,)),
+            "approval": q("SELECT COUNT(*) FROM jobs WHERE status='approval'"),
+            "needs_info": q("SELECT COUNT(*) FROM jobs WHERE status='needs_info'"),
+            "manual": q("SELECT COUNT(*) FROM jobs WHERE status='manual' AND COALESCE(user_status,'') NOT IN ('hidden','applied')"),
+            "total_applied": q("SELECT COUNT(*) FROM emails WHERE kind='initial' AND preview=0"),
+            "open_matches": q(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}) AND score>=?",
+                              (*OPEN, CONFIG["min_score"])),
+        }
+        events = [dict(r) for r in con.execute("SELECT at, kind, text, job_id FROM events WHERE day=? ORDER BY id DESC LIMIT 300", (day,))]
+        applied = [_job_out(dict(r)) for r in con.execute(
+            f"""SELECT {', '.join('j.' + c.strip() for c in COLS.split(','))}, e.to_addr, e.subject, e.sent_at AS emailed_at
+                FROM emails e JOIN jobs j ON j.id=e.job_id WHERE e.day=? AND e.kind='initial' AND e.preview=0
+                ORDER BY e.sent_at DESC""", (day,))]
+        top = [_job_out(dict(r)) for r in con.execute(
+            f"""SELECT {COLS} FROM jobs WHERE status IN ('ready','approval','needs_info','manual','queued')
+                AND COALESCE(user_status,'') NOT IN ('hidden','applied') ORDER BY score DESC LIMIT 8""")]
+        nxt = _next_run(con)
+        sched = {"enabled": meta_get(con, "auto_enabled", "1") == "1", "every_minutes": _every(),
+                 "last_run": meta_get(con, "last_run", ""), "next_run": nxt.isoformat()}
+        days = [r[0] for r in con.execute("SELECT DISTINCT day FROM events ORDER BY day DESC LIMIT 60")]
+    finally:
+        con.close()
+    return {"day": day, "counts": counts, "events": events, "applied": applied, "top": top, "schedule": sched,
+            "days": days, "mode": mailer.sending_mode(), "setup": setup()}
+
+
+def setup():
+    """What still blocks automatic applying, in plain words."""
+    acc = CONFIG["accounts"][0]
+    items = [
+        {"key": "resume", "ok": RESUME.exists(), "label": "Resume uploaded",
+         "fix": "Documents > Upload resume (PDF). It is attached to every application."},
+        {"key": "ai", "ok": bool(llm.provider()) or bool(env("HUNTER_FAKE")), "label": "AI key set (Gemini or Groq)",
+         "fix": "Add GEMINI_API_KEY (free at aistudio.google.com/apikey) or GROQ_API_KEY to the .env file."},
+        {"key": "gmail", "ok": bool(mailer.password(acc)), "label": f"Gmail app password for {acc['email']}",
+         "fix": "Create one at myaccount.google.com/apppasswords (needs 2-Step Verification), put it in .env as "
+                "GMAIL_APP_PASSWORD. Used to send applications, read job alerts and email you reports."},
+        {"key": "send", "ok": mailer.sending_mode() == "live", "label": "Sending switched on (only after you approve)",
+         "fix": "Add HUNTER_ALLOW_SEND=yes to the .env file. Applications still go out only when you press Approve & send."},
+        {"key": "jsearch", "ok": bool(env("RAPIDAPI_KEY")), "label": "Google Jobs key (optional, adds LinkedIn/Naukri/Indeed listings)",
+         "fix": "Free RapidAPI key for JSearch, as RAPIDAPI_KEY in .env.", "optional": True},
+    ]
+    if pipeline.drafts_mode():  # cloud: emails become Gmail drafts, sending is done by you in Gmail
+        items = [i for i in items if i["key"] != "send"]
+        items[2]["fix"] = "Add GMAIL_APP_PASSWORD in GitHub > Settings > Secrets and variables > Actions."
+        items[1]["fix"] = "Add GEMINI_API_KEY (or GROQ_API_KEY) in GitHub > Settings > Secrets and variables > Actions."
+        items[-1]["fix"] = "Free RapidAPI key for JSearch, as the RAPIDAPI_KEY secret in GitHub."
+    return items
+
+
+# ---------------------------------------------------------------- jobs
+@app.get("/api/jobs")
+def jobs(min_score: int = 0, include_hidden: bool = False):
+    rows = _rows(f"SELECT {COLS} FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}) AND COALESCE(score,0) >= ? "
+                 f"ORDER BY score DESC, found_at DESC", (*OPEN, min_score))
+    rows = [_job_out(r) for r in rows]
+    if not include_hidden:
+        rows = [r for r in rows if r["user_status"] != "hidden"]
+    return rows
 
 
 @app.get("/api/jobs/{job_id}")
 def job(job_id: str):
-    r = _rows(f"SELECT {COLS}, description, note FROM jobs WHERE id=?", (job_id,))
+    r = _rows(f"SELECT {COLS}, description FROM jobs WHERE id=?", (job_id,))
     if not r:
         raise HTTPException(404, "job not found")
-    r[0]["company"] = _pretty(r[0]["company"])
-    return r[0]
+    out = _job_out(r[0])
+    out["pack"] = _pack(job_id)
+    out["emails"] = _rows("SELECT to_addr, subject, body, kind, sent_at FROM emails WHERE job_id=? ORDER BY sent_at", (job_id,))
+    out["replies"] = _rows("SELECT from_addr, received_at, subject, summary, kind FROM replies WHERE job_id=?", (job_id,))
+    return out
 
 
 @app.post("/api/jobs/{job_id}/status")
@@ -163,22 +360,164 @@ def set_status(job_id: str, body: dict = Body(...)):
         raise HTTPException(400, f"user_status must be one of {USER_STATUSES}")
     con = connect()
     try:
-        con.execute("UPDATE jobs SET user_status=?, user_note=COALESCE(?, user_note) WHERE id=?",
-                    (st, body.get("note"), job_id))
+        con.execute("UPDATE jobs SET user_status=?, user_note=COALESCE(?, user_note) WHERE id=?", (st, body.get("note"), job_id))
         con.commit()
     finally:
         con.close()
     return {"ok": True}
 
 
-@app.get("/api/blocked")
-def blocked(limit: int = 300):
-    """Jobs the strict filter removed (fees, scams, courses, unpaid, CGPA cutoff) - for transparency."""
-    return _rows("""SELECT id, company, title, url, note, source FROM jobs WHERE status='rejected' AND (
-                    note LIKE '%pay%' OR note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%'
-                    OR note LIKE '%CGPA%' OR note LIKE '%throughout%') ORDER BY found_at DESC LIMIT ?""", (limit,))
+@app.get("/api/queue/{status}")
+def queue(status: str):
+    if status not in ("approval", "needs_info", "manual", "ready"):
+        raise HTTPException(400, "unknown queue")
+    rows = _rows(f"SELECT {COLS} FROM jobs WHERE status=? AND COALESCE(user_status,'') NOT IN ('hidden') ORDER BY score DESC", (status,))
+    out = []
+    for r in rows:
+        r = _job_out(r)
+        r["pack"] = _pack(r["id"])
+        out.append(r)
+    return out
 
 
+@app.post("/api/jobs/{job_id}/edit")
+def edit_pack(job_id: str, body: dict = Body(...)):
+    """Change the email (subject/body/recipient) before approving."""
+    p = _pack(job_id)
+    if not p:
+        raise HTTPException(404, "no application built for this job")
+    for k in ("subject", "email", "cover_note"):
+        if isinstance(body.get(k), str) and body[k].strip():
+            p[k] = body[k].strip()
+    (OUT / "packs" / f"{job_id}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
+    if body.get("to"):
+        to = body["to"].strip().lower()
+        from .contacts import valid_syntax
+        if not valid_syntax(to):
+            raise HTTPException(400, "that email address doesn't look valid")
+        con = connect()
+        try:
+            con.execute("UPDATE jobs SET contact_email=? WHERE id=?", (to, job_id))
+            con.commit()
+        finally:
+            con.close()
+    return {"ok": True}
+
+
+def _send_one(con, job_id):
+    RUNNER.stage = "sending"
+    n = pipeline.send(con, only_job=job_id)
+    if not n:
+        raise RuntimeError("not sent: check Setup (Gmail app password, HUNTER_ALLOW_SEND, resume) or the daily cap")
+    pipeline.daily_report(con)
+
+
+@app.post("/api/jobs/{job_id}/approve")
+def approve(job_id: str):
+    con = connect()
+    try:
+        j = con.execute("SELECT status, contact_email, company, title FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not j:
+            raise HTTPException(404, "job not found")
+        if not j["contact_email"]:
+            raise HTTPException(400, "no email address for this job: add one with Edit, or apply on the job page")
+        con.execute("UPDATE jobs SET status='ready', note='approved by you' WHERE id=?", (job_id,))
+        con.commit()
+        event(con, "approval", f"You approved {j['company']} - {j['title']}", job_id)
+    finally:
+        con.close()
+    if not RUNNER.start(_send_one, job_id, stage="sending"):
+        return {"ok": True, "message": "Approved. A run is in progress; it will be sent in the next send step."}
+    return {"ok": True, "message": "Approved, sending now."}
+
+
+@app.post("/api/jobs/{job_id}/skip")
+def skip(job_id: str):
+    con = connect()
+    try:
+        con.execute("UPDATE jobs SET status='closed', note='skipped by you', user_status='hidden' WHERE id=?", (job_id,))
+        con.commit()
+    finally:
+        con.close()
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/answer")
+def answer(job_id: str, body: dict = Body(...)):
+    """Answers to 'needs information' are saved in profile/answers.yaml (reused for every future application),
+    then the application is rebuilt with them."""
+    ans = body.get("answers") or {}
+    if not isinstance(ans, dict) or not any(str(v).strip() for v in ans.values()):
+        raise HTTPException(400, "give at least one answer")
+    for k, v in ans.items():
+        if str(v).strip():
+            pack.save_answer(str(k).strip()[:80], str(v).strip()[:1000])
+    con = connect()
+    try:
+        con.execute("UPDATE jobs SET status='queued', needs_info='[]', note='answered by you' WHERE id=?", (job_id,))
+        con.commit()
+        event(con, "needs_info", f"You answered: {', '.join(ans)}", job_id)
+    finally:
+        con.close()
+
+    def rebuild(c):
+        RUNNER.stage = "rebuilding application"
+        pipeline.PACKS_PER_RUN = 3
+        pipeline.build_packs(c)
+    RUNNER.start(rebuild, stage="rebuilding application")
+    return {"ok": True}
+
+
+@app.get("/api/answers")
+def get_answers():
+    return pack.answers()
+
+
+@app.post("/api/answers")
+def put_answers(body: dict = Body(...)):
+    for k, v in (body or {}).items():
+        pack.save_answer(str(k)[:80], str(v)[:1000])
+    return pack.answers()
+
+
+# ---------------------------------------------------------------- applications (everything sent)
+@app.get("/api/applications")
+def applications():
+    rows = _rows(f"""SELECT {', '.join('j.' + c.strip() for c in COLS.split(','))}, e.to_addr, e.subject, e.sent_at AS emailed_at,
+                     e.day, (SELECT COUNT(*) FROM emails f WHERE f.job_id=j.id AND f.kind='followup') AS followups,
+                     (SELECT kind FROM replies r WHERE r.job_id=j.id ORDER BY received_at DESC LIMIT 1) AS reply_kind
+                     FROM emails e JOIN jobs j ON j.id=e.job_id WHERE e.kind='initial' AND e.preview=0
+                     ORDER BY e.sent_at DESC""")
+    return [_job_out(r) for r in rows]
+
+
+# ---------------------------------------------------------------- run control
+@app.post("/api/search")
+def search(body: dict = Body(default={})):
+    sources = body.get("sources") or None
+    if not RUNNER.start(_full_cycle, sources, stage="run started by you"):
+        return JSONResponse({"ok": False, "message": "a run is already in progress"}, status_code=409)
+    return {"ok": True}
+
+
+@app.get("/api/search/status")
+def search_status():
+    return {"running": RUNNER.running, "stage": RUNNER.stage, "started": RUNNER.started,
+            "finished": RUNNER.finished, "error": RUNNER.error, "log": list(RUNNER.lines)[-80:]}
+
+
+@app.post("/api/schedule")
+def schedule(body: dict = Body(...)):
+    con = connect()
+    try:
+        meta_set(con, "auto_enabled", "1" if body.get("enabled") else "0")
+        event(con, "run", "Hourly automation " + ("switched on" if body.get("enabled") else "paused") + " by you")
+    finally:
+        con.close()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- stats + sources
 @app.get("/api/stats")
 def stats():
     con = connect()
@@ -190,65 +529,151 @@ def stats():
             key = ("fee / paid program" if "pay" in n else "scam signs" if "scam" in n else
                    "course / training" if "course" in n else "unpaid" if "unpaid" in n else
                    "CGPA / % cutoff" if ("cgpa" in n or "throughout" in n) else
-                   "needs 3+ yrs" if "years" in n else "not your role" if "role" in n or "title" in n else "other")
+                   "location" if ("outside" in n or "another country" in n or "location" in n) else
+                   "needs 3+ yrs" if "years" in n else "senior / not your role" if ("role" in n or "title" in n) else
+                   "too old" if "older" in n else "other")
             reasons[key] += 1
-        sources = collections.Counter(_origin(r["source"], r["url"]) for r in
-                                      con.execute(f"SELECT source, url FROM jobs WHERE status IN ({','.join('?' * len(OPEN))})", OPEN))
+        seen = collections.Counter(_origin(r["source"], r["url"]) for r in con.execute("SELECT source, url FROM jobs"))
+        good = collections.Counter(_origin(r["source"], r["url"]) for r in con.execute(
+            f"SELECT source, url FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}, 'sent', 'replied')", OPEN))
         return {"total_seen": q("SELECT COUNT(*) FROM jobs"),
                 "open": q(f"SELECT COUNT(*) FROM jobs WHERE status IN ({','.join('?' * len(OPEN))})", OPEN),
-                "unscored": q("SELECT COUNT(*) FROM jobs WHERE status='new'"),
                 "rejected": q("SELECT COUNT(*) FROM jobs WHERE status='rejected'"),
-                "applied": q("SELECT COUNT(*) FROM jobs WHERE user_status='applied'"),
-                "saved": q("SELECT COUNT(*) FROM jobs WHERE user_status='saved'"),
+                "applied": q("SELECT COUNT(*) FROM emails WHERE kind='initial' AND preview=0"),
                 "reject_reasons": dict(reasons.most_common()),
-                "sources": dict(sources.most_common()),
-                "companies_tracked": sum(len(v or []) for k, v in _companies().items() if k != "cold"),
-                "last_search": meta_get(con, "last_search", "")}
+                "sources": [{"name": k, "seen": v, "relevant": good.get(k, 0)} for k, v in seen.most_common()],
+                "last_run": meta_get(con, "last_run", "")}
     finally:
         con.close()
 
 
-def _companies():
-    from .common import COMPANIES
-    return COMPANIES
+@app.get("/api/blocked")
+def blocked(limit: int = 300):
+    return _rows("""SELECT id, company, title, url, note, source, found_at FROM jobs WHERE status='rejected' AND (
+                    note LIKE '%pay%' OR note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%')
+                    ORDER BY found_at DESC LIMIT ?""", (limit,))
 
 
-@app.post("/api/search")
-def search(body: dict = Body(default={})):
-    sources = body.get("sources") or []
-    max_score = int(body.get("max_score") or env("HUNTER_MAX_SCORE", "60"))
-    if not RUNNER.start(sources, max(1, min(300, max_score))):
-        return JSONResponse({"ok": False, "message": "a search is already running"}, status_code=409)
+SOURCE_LIST = [
+    ("Company career boards", "Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee boards of the startups in companies.yaml", "API"),
+    ("Startup careers pages", "Any site listed under career_pages in config.yaml (Google job markup)", "Web page"),
+    ("Unstop", "Internships and fresher jobs (public API)", "API"),
+    ("Internshala", "Internship and fresher-job category pages", "Web page"),
+    ("Y Combinator", "Jobs at YC startups", "Web page"),
+    ("Hacker News", "'Who is hiring' thread + YC job posts", "API"),
+    ("Google Jobs (JSearch)", "Listings Google collects from LinkedIn, Naukri, Indeed, Glassdoor, Foundit and company sites", "API, key"),
+    ("Adzuna India", "Indian job aggregator", "API, key"),
+    ("Job-alert emails", "LinkedIn, Naukri, Internshala, Wellfound, Unstop, Cutshort, Instahyre, Indeed, Hirist, Foundit... alerts in your Gmail", "Gmail"),
+    ("Remote boards", "Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads", "API / RSS"),
+]
+
+
+@app.get("/api/sources")
+def sources():
+    return [{"name": n, "what": w, "how": h} for n, w, h in SOURCE_LIST]
+
+
+# ---------------------------------------------------------------- documents (private library)
+def _safe(rel):
+    """Only files inside vault/ or profile/resumes/ can be read or deleted."""
+    p = (HOME / rel).resolve()
+    roots = [VAULT.resolve(), (ROOT / "profile" / "resumes").resolve()]
+    if not any(p == r or r in p.parents for r in roots):
+        raise HTTPException(403, "outside the documents library")
+    return p
+
+
+def _listing(base):
+    out = []
+    if not base.exists():
+        return out
+    for f in sorted(base.rglob("*")):
+        if f.is_file():
+            out.append({"path": f.resolve().relative_to(HOME.resolve()).as_posix() if HOME.resolve() in f.resolve().parents
+                        else f.resolve().relative_to(ROOT.resolve()).as_posix(),
+                        "name": f.name, "size": f.stat().st_size,
+                        "modified": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes")})
+    return out
+
+
+@app.get("/api/documents")
+def documents():
+    apps = []
+    base = VAULT / "applications"
+    if base.exists():
+        for day in sorted(base.iterdir(), reverse=True):
+            for d in sorted(day.iterdir()) if day.is_dir() else []:
+                apps.append({"day": day.name, "folder": d.name, "files": _listing(d)})
+    return {"resume": {"exists": RESUME.exists(), "path": "profile/resumes/resume_main.pdf",
+                       "modified": datetime.fromtimestamp(RESUME.stat().st_mtime).isoformat(timespec="minutes") if RESUME.exists() else ""},
+            "documents": _listing(DOCS), "applications": apps}
+
+
+@app.post("/api/documents/upload")
+async def upload(kind: str = Form("document"), file: UploadFile = File(...)):
+    name = "".join(c for c in (file.filename or "file") if c.isalnum() or c in "._- ")[:120] or "file"
+    data = await file.read()
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(400, "file is larger than 15 MB")
+    if kind == "resume":
+        if not data.startswith(b"%PDF"):
+            raise HTTPException(400, "the resume must be a PDF")
+        RESUME.parent.mkdir(parents=True, exist_ok=True)
+        if RESUME.exists():
+            (DOCS / "old resumes").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(RESUME, DOCS / "old resumes" / f"resume_{now_ist():%Y%m%d_%H%M}.pdf")
+        RESUME.write_bytes(data)
+        con = connect()
+        try:
+            event(con, "run", "New resume uploaded; it is attached to every application from now on")
+        finally:
+            con.close()
+        return {"ok": True}
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / name).write_bytes(data)
+    return {"ok": True, "name": name}
+
+
+@app.get("/api/documents/file")
+def doc_file(path: str):
+    p = _safe(path)
+    if not p.is_file():
+        raise HTTPException(404, "file not found")
+    return FileResponse(p, filename=p.name)
+
+
+@app.delete("/api/documents/file")
+def doc_delete(path: str):
+    p = _safe(path)
+    if p == RESUME.resolve():
+        raise HTTPException(400, "upload a new resume instead of deleting it")
+    if p.is_file():
+        p.unlink()
     return {"ok": True}
-
-
-@app.get("/api/search/status")
-def search_status():
-    return {"running": RUNNER.running, "stage": RUNNER.stage, "started": RUNNER.started,
-            "finished": RUNNER.finished, "error": RUNNER.error, "log": list(RUNNER.lines)[-60:]}
 
 
 @app.get("/api/profile")
 def profile():
-    keys = {k: bool(env(k)) for k in ("GEMINI_API_KEY", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "GMAIL_APP_PASSWORD",
-                                      "TELEGRAM_BOT_TOKEN")}
-    keys["AI"] = bool(llm.provider()) or bool(env("HUNTER_FAKE"))
-    keys["provider"] = llm.provider()
-    return {"name": MASTER["name"], "headline": MASTER.get("headline", ""), "academics": MASTER.get("academics", {}),
-            "skills": {k: v["items"] for k, v in MASTER["skills"].items()},
+    return {"name": MASTER["name"], "headline": MASTER.get("headline", ""), "email": MASTER.get("email"),
+            "location": MASTER.get("location"), "academics": MASTER.get("academics", {}),
+            "skills": {v["label"]: v["items"] for v in MASTER["skills"].values()},
             "projects": [p["title"] for p in MASTER.get("projects", [])],
-            "keys": keys, "resume": RESUME.exists(), "min_score": CONFIG["min_score"]}
+            "experience": [f"{e['role']}, {e['company']}" for e in MASTER.get("experience", [])],
+            "resume": RESUME.exists(), "min_score": CONFIG["min_score"], "auto_apply_score": CONFIG.get("auto_apply_score", 70),
+            "report_to": (CONFIG.get("report") or {}).get("email_to"), "send_from": CONFIG["accounts"][0]["email"],
+            "caps": {k: CONFIG["accounts"][0].get(k) for k in ("daily_cap", "warmup_cap", "per_run_cap")},
+            "send_window": CONFIG["send_window_hours"], "mode": mailer.sending_mode(), "provider": llm.provider()}
 
 
 @app.get("/api/resume")
 def resume():
     if not RESUME.exists():
-        raise HTTPException(404, "no resume at profile/resumes/resume_main.pdf")
+        raise HTTPException(404, "no resume uploaded yet")
     return FileResponse(RESUME, media_type="application/pdf", filename=f"{MASTER['name'].replace(' ', '_')}_Resume.pdf")
 
 
 # ---------------------------------------------------------------- UI
-if DIST.exists():
+if (DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
 
@@ -264,4 +689,11 @@ def ui(path: str):
 
 def serve(host="127.0.0.1", port=8000):
     import uvicorn
+    con = connect()
+    try:
+        pipeline.hold_unapproved(con)
+    finally:
+        con.close()
+    if env("HUNTER_NO_SCHEDULE") != "1":
+        threading.Thread(target=_scheduler, daemon=True).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")

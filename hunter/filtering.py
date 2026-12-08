@@ -38,6 +38,8 @@ def region(location):
     lc = CONFIG["locations"]
     if any(w in loc for w in lc["tamil_nadu_words"]):
         return "tamil_nadu"
+    if any(w in loc for w in lc.get("south_india_words") or []):
+        return "south_india"
     if any(w in loc for w in lc["india_words"]):
         return "india"
     if any(w in loc for w in lc["remote_words"]):
@@ -45,10 +47,25 @@ def region(location):
     return "abroad" if loc.strip() else "unknown"
 
 
+def is_remote(location, desc=""):
+    """Remote if the location says so, or (no location given) the description says the job is remote."""
+    loc = (location or "").lower()
+    if any(w in loc for w in CONFIG["locations"]["remote_words"]):
+        return True
+    if not loc.strip():
+        return bool(re.search(r"\b(fully remote|100% remote|remote (?:role|job|position|internship)|work from home|wfh)\b",
+                              (desc or "")[:3000], re.I))
+    return False
+
+
 def location_boost(location):
     b = CONFIG["locations"]["boost"]
     r = region(location)
-    return {"tamil_nadu": b["tamil_nadu"] + b["india"], "india": b["india"], "remote": b["remote"]}.get(r, 0)
+    south = b.get("south_india", 0) + b.get("india", 0)
+    bonus = {"tamil_nadu": b["tamil_nadu"] + south, "south_india": south, "india": b.get("india", 0)}.get(r, 0)
+    if is_remote(location):
+        bonus = max(bonus, b["remote"])
+    return bonus
 
 
 def too_old(posted_at):
@@ -198,38 +215,65 @@ OPEN_REMOTE = ["worldwide", "global", "anywhere", "apac", "asia pacific", "asia"
                "timezone", "ist", "flexible", "contract", "and", "or", "in", "the"]
 
 
-def location_ok(location):
-    """India-only mode: keep India, unknown and open-worldwide remote; drop abroad + other-country remote."""
+def _remote_locked_abroad(location):
+    """'Remote (US)', 'Remote - Germany': remote, but only for residents of another country."""
     lc = CONFIG["locations"]
-    if not lc.get("india_only"):
-        return True, ""
-    r = region(location)
-    if r == "abroad":
-        return False, "located outside India"
-    if r == "remote":
-        loc = f" {(location or '').lower()} "
-        if any(w in loc for w in lc["india_words"]):
+    loc = f" {(location or '').lower()} "
+    if any(w in loc for w in lc["india_words"]):
+        return False
+    if any(w in loc for w in lc.get("foreign_words") or []):
+        return True
+    rest = re.sub(r"[^a-z ]", " ", loc)
+    for w in lc["remote_words"] + OPEN_REMOTE:
+        rest = rest.replace(w, " ")
+    return bool(rest.strip())  # "Zürich (Remote)": a place that isn't India
+
+
+def location_ok(location, desc=""):
+    """Remote: any location, unless it is limited to residents of another country.
+    On-site / hybrid: South India only (onsite_only_south_india). Unknown location: kept; the AI check decides later."""
+    lc = CONFIG["locations"]
+    loc = (location or "").lower()
+    if is_remote(location, desc):
+        if _remote_locked_abroad(location):
+            return False, "remote, but only for another country"
+        if "hybrid" not in loc:
             return True, ""
-        if any(w in loc for w in lc.get("foreign_words") or []):
-            return False, "remote, but only for another country"
-        rest = re.sub(r"[^a-z ]", " ", loc)
-        for w in lc["remote_words"] + OPEN_REMOTE:
-            rest = rest.replace(w, " ")
-        if rest.strip():  # "Zürich (Remote)": a place that isn't India
-            return False, "remote, but only for another country"
+    r = region(location)
+    if r == "unknown":
+        return True, ""
+    if lc.get("onsite_only_south_india"):
+        if r in ("tamil_nadu", "south_india"):
+            return True, ""
+        return False, "on-site outside South India"
+    if lc.get("india_only") and r == "abroad":
+        return False, "located outside India"
     return True, ""
+
+
+def onsite_ok(work_mode_, location):
+    """After the AI check: an on-site/hybrid job whose location is unknown or outside South India is dropped."""
+    if work_mode_ == "remote" or not CONFIG["locations"].get("onsite_only_south_india"):
+        return True, ""
+    if is_remote(location) and "hybrid" not in (location or "").lower():
+        return True, ""  # the listing itself says remote
+    if region(location) in ("tamil_nadu", "south_india"):
+        return True, ""
+    return False, "on-site outside South India" if (location or "").strip() else "on-site, location not stated"
 
 
 def check(job):
     old, why = too_old(job.get("posted_at"))
     if old:
         return False, why
-    ok, why = location_ok(job.get("location"))
+    ok, why = location_ok(job.get("location"), job.get("description"))
     if not ok:
         return False, why
     m = TITLE_YEARS.search(job.get("title") or "")
     if m and int(m.group(1) or m.group(2)) >= 3:
         return False, f"needs {m.group(1) or m.group(2)}+ years"
+    if re.search(r"(ii|iii|iv)", (job.get("title") or "").lower()):
+        return False, "senior/excluded title"
     if listing_page(job.get("company"), job.get("title")):
         return False, "listing page, not a job"
     for fn, arg in ((title_ok, job["title"]), (scam_check, job), (experience_ok, job["description"][:4000]),
@@ -241,7 +285,11 @@ def check(job):
 
 
 def norm_key(company, title):
-    """Same job posted on several sites -> same key."""
-    c = re.sub(r"\b(pvt|private|ltd|limited|inc|llc|technologies|technology|solutions|labs|india)\b", "", (company or "").lower())
-    t = re.sub(r"\(.*?\)|-.*$", "", (title or "").lower())
+    """Same job posted on several sites -> same key ('Acme Pvt Ltd' + 'ML Internship (Remote)' == 'ACME' + 'ML Intern - Chennai')."""
+    c = re.sub(r"\b(pvt|private|ltd|limited|inc|llc|llp|corp|technologies|technology|tech|solutions|labs|india|software|"
+               r"systems|services)\b", "", (company or "").lower())
+    t = re.sub(r"\(.*?\)|\[.*?\]|\s[-|–]\s.*$", "", (title or "").lower())
+    t = re.sub(r"\binternship\b", "intern", t)
+    t = re.sub(r"\b(remote|hybrid|onsite|on-site|work from home|wfh|full[- ]time|part[- ]time|urgent|hiring|immediate joiner|"
+               r"2025|2026|2027|batch)\b", "", t)
     return re.sub(r"[^a-z0-9]", "", c) + "|" + re.sub(r"[^a-z0-9]", "", t)

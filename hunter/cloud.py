@@ -1,0 +1,169 @@
+"""Running InternSearch on GitHub Actions (free, no server, no card).
+
+Every hour the workflow (.github/workflows/hourly.yml):
+  1. downloads state.enc from the 'state' branch and decrypts it (job database, saved answers, resume),
+  2. runs one cycle (find -> filter -> rank -> write applications -> Gmail drafts -> report email),
+  3. encrypts the state again and pushes it back to the 'state' branch,
+  4. builds the website and publishes it on GitHub Pages with the data encrypted (data.enc).
+
+The repository is public, so everything private is encrypted with WEB_PASSWORD (AES-256-GCM, key from
+PBKDF2-SHA256). The browser decrypts data.enc with the same password; nobody without it can read anything.
+
+Commands:
+  python -m hunter cloud-load state.enc     # decrypt into data/, out/, vault/, profile/
+  python -m hunter cloud-save state.enc     # encrypt them into one file
+  python -m hunter cloud-push               # from your PC: upload your current data + resume to the 'state' branch
+  python -m hunter site web/dist            # write web/dist/data.enc for the static website
+"""
+import base64
+import gzip
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+from .common import HOME, ROOT, env, log, now_ist
+
+ITERATIONS = 310_000
+# what makes up "the state": relative to HOME (data, out, vault) or ROOT (profile files)
+STATE_PATHS = ["data/hunter.db", "data/session_secret", "out/packs", "out/run.log", "vault",
+               "profile/resumes", "profile/answers.yaml"]
+
+
+def _password():
+    pw = (env("WEB_PASSWORD") or "").strip()
+    if len(pw) < 10:
+        raise SystemExit("WEB_PASSWORD is missing or shorter than 10 characters (set it in .env / GitHub Secrets)")
+    return pw
+
+
+def _key(pw, salt, iterations=ITERATIONS):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    return PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iterations).derive(pw.encode())
+
+
+def encrypt(data: bytes, pw=None) -> bytes:
+    """JSON envelope the browser can open with WebCrypto (PBKDF2 + AES-GCM)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    salt, iv = os.urandom(16), os.urandom(12)
+    ct = AESGCM(_key(pw or _password(), salt)).encrypt(iv, data, None)
+    b = lambda x: base64.b64encode(x).decode()
+    return json.dumps({"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITERATIONS, "salt": b(salt), "iv": b(iv),
+                       "ct": b(ct)}).encode()
+
+
+def decrypt(blob: bytes, pw=None) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    d = json.loads(blob)
+    u = base64.b64decode
+    return AESGCM(_key(pw or _password(), u(d["salt"]), d["iter"])).decrypt(u(d["iv"]), u(d["ct"]), None)
+
+
+def _base(rel):
+    return ROOT if rel.startswith("profile/resumes") else HOME  # answers.yaml lives under HOME (see pack.py)
+
+
+# ---------------------------------------------------------------- state (database + private files)
+def save_state(out_file):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for rel in STATE_PATHS:
+            p = _base(rel) / rel
+            if not p.exists():
+                continue
+            if rel == "data/hunter.db":  # consistent copy even if a connection is open
+                with tempfile.TemporaryDirectory() as td:
+                    tmp = Path(td) / "hunter.db"
+                    src, dst = sqlite3.connect(p), sqlite3.connect(tmp)
+                    src.backup(dst)
+                    src.close()
+                    dst.close()
+                    tar.add(tmp, arcname=rel)
+            else:
+                tar.add(p, arcname=rel)
+    Path(out_file).write_bytes(encrypt(buf.getvalue()))
+    log.info("state saved: %s (%.1f MB)", out_file, Path(out_file).stat().st_size / 1e6)
+
+
+def load_state(in_file):
+    f = Path(in_file)
+    if not f.exists() or not f.stat().st_size:
+        log.info("no saved state yet: starting fresh")
+        return False
+    raw = decrypt(f.read_bytes())
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
+        for m in tar.getmembers():
+            if m.name.startswith("/") or ".." in Path(m.name).parts or not (m.isfile() or m.isdir()):
+                continue
+            target = _base(m.name) / m.name
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(tar.extractfile(m).read())
+    log.info("state loaded from %s", in_file)
+    return True
+
+
+def push_state():
+    """From your PC: encrypt your current data + resume and upload it as the 'state' branch (one commit, replaced
+    each time). The hourly GitHub run continues from it."""
+    with tempfile.TemporaryDirectory() as td:
+        save_state(Path(td) / "state.enc")
+        run = lambda *a: subprocess.run(["git", *a], cwd=td, check=True, capture_output=True, text=True)
+        url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, check=True, capture_output=True,
+                             text=True).stdout.strip()
+        run("init", "-q", "-b", "state")
+        run("add", "state.enc")
+        run("-c", "user.name=internsearch", "-c", "user.email=internsearch@users.noreply.github.com",
+            "commit", "-q", "-m", f"state {now_ist():%Y-%m-%d %H:%M}")
+        run("push", "-f", url, "state")
+    print("Uploaded your data and resume (encrypted) to the 'state' branch.")
+
+
+# ---------------------------------------------------------------- static website data
+def _site_urls(client):
+    urls = ["/api/overview", "/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info",
+            "/api/queue/manual", "/api/answers", "/api/sources", "/api/stats", "/api/blocked?limit=60", "/api/profile",
+            "/api/documents", "/api/search/status"]
+    out = {}
+    for u in urls:
+        r = client.get(u)
+        if r.status_code == 200:
+            out[u] = r.json()
+    for d in (out.get("/api/overview") or {}).get("days", [])[1:21]:
+        r = client.get(f"/api/overview?day={d}")
+        if r.status_code == 200:
+            out[f"/api/overview?day={d}"] = r.json()
+    ids = []
+    for key in ("/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info", "/api/queue/manual"):
+        ids += [j["id"] for j in out.get(key) or []]
+    ids += [j["id"] for j in (out.get("/api/overview") or {}).get("top", [])]
+    for i in list(dict.fromkeys(ids))[:900]:
+        r = client.get(f"/api/jobs/{i}")
+        if r.status_code == 200:
+            out[f"/api/jobs/{i}"] = r.json()
+    return out
+
+
+def build_site(dist):
+    """web/dist/data.enc: every page of the web app as JSON, gzipped and encrypted with WEB_PASSWORD."""
+    pw = _password()
+    os.environ["WEB_PASSWORD"] = ""  # read the API directly (no login) while exporting
+    try:
+        from fastapi.testclient import TestClient
+        from . import web
+        data = _site_urls(TestClient(web.app))
+    finally:
+        os.environ["WEB_PASSWORD"] = pw
+    data["_meta"] = {"generated_at": now_ist().isoformat(), "repo": env("GITHUB_REPOSITORY") or "",
+                     "every_minutes": 60, "report_to": web.CONFIG.get("report", {}).get("email_to", "")}
+    blob = encrypt(gzip.compress(json.dumps(data, default=str).encode()), pw)
+    Path(dist).mkdir(parents=True, exist_ok=True)
+    (Path(dist) / "data.enc").write_bytes(blob)
+    log.info("website data: %d pages, %.1f MB encrypted", len(data), len(blob) / 1e6)

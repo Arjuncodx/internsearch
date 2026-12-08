@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   score INTEGER, reason TEXT, pay TEXT, rounds TEXT, track TEXT,
   domain TEXT, contact_email TEXT, nkey TEXT, region TEXT,
   account TEXT, pack_dir TEXT, angle TEXT, gaps TEXT,
-  status TEXT DEFAULT 'new',  -- new|rejected|scored|queued|ready|manual|sent|replied|bounced|closed
+  status TEXT DEFAULT 'new',  -- new|rejected|expired|scored|queued|ready|approval|needs_info|manual|sent|replied|bounced|closed
   note TEXT
 );
 CREATE TABLE IF NOT EXISTS emails (
@@ -24,31 +24,32 @@ CREATE TABLE IF NOT EXISTS replies (
   job_id TEXT, account TEXT, from_addr TEXT, received_at TEXT,
   subject TEXT, snippet TEXT, summary TEXT, kind TEXT, msg_key TEXT UNIQUE
 );
+CREATE TABLE IF NOT EXISTS events (            -- activity log shown day by day in the web app
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT, day TEXT, kind TEXT, text TEXT, job_id TEXT
+);
+CREATE INDEX IF NOT EXISTS events_day ON events(day);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
 def connect():
     DATA.mkdir(exist_ok=True)
-    con = sqlite3.connect(DATA / "hunter.db")
+    con = sqlite3.connect(DATA / "hunter.db", timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     cols = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}
     if "score_version" not in cols:  # scoring rules version; existing rows count as version 1
         con.execute("ALTER TABLE jobs ADD COLUMN score_version INTEGER DEFAULT 1")
-        con.commit()
-    if "scored_at" not in cols:  # when the job was last scored (for the 2-hourly updates)
+    if "scored_at" not in cols:
         con.execute("ALTER TABLE jobs ADD COLUMN scored_at TEXT DEFAULT ''")
-        con.commit()
-    for col in ("kind", "competition", "comp_why", "company_type", "work_mode", "summary", "user_status", "user_note"):
-        if col not in cols:  # web-app labels; user_status = saved|applied|interview|offer|rejected|hidden
+    for col in ("kind", "competition", "comp_why", "company_type", "work_mode", "summary", "user_status", "user_note",
+                "packed_at", "needs_info", "sent_at", "vault_dir", "draft_id", "drafted_at"):
+        if col not in cols:  # user_status = saved|applied|interview|offer|rejected|hidden
             con.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT DEFAULT ''")
     if "applicants" not in cols:
         con.execute("ALTER TABLE jobs ADD COLUMN applicants INTEGER")
     con.commit()
-    if "packed_at" not in cols:  # when the pack was built (for "new since last update" in the 2-hourly updates)
-        con.execute("ALTER TABLE jobs ADD COLUMN packed_at TEXT DEFAULT ''")
-        con.commit()
     return con
 
 
@@ -60,6 +61,15 @@ def meta_get(con, key, default=None):
 def meta_set(con, key, value):
     con.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, str(value)))
+    con.commit()
+
+
+def event(con, kind, text, job_id=""):
+    """One line in the day's activity log (kind: run|found|filtered|applied|approval|needs_info|manual|reply|report|error)."""
+    from .common import now_ist
+    now = now_ist()
+    con.execute("INSERT INTO events(at, day, kind, text, job_id) VALUES(?,?,?,?,?)",
+                (now.isoformat(), now.strftime("%Y-%m-%d"), kind, text, job_id or ""))
     con.commit()
 
 

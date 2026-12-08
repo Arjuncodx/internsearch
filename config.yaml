@@ -5,30 +5,40 @@
 # dry_run = find, filter and score jobs, build drafts, but NEVER send any email.
 # preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
 # live    = real sending. Also needs HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
-mode: dry_run
-packs_enabled: false             # email/cover-note packs are off; the web app shows jobs + apply links
+mode: live                       # sending works (needs GMAIL_APP_PASSWORD and HUNTER_ALLOW_SEND=yes in .env)
+require_approval: true           # NOTHING is sent until you press Approve & send in the web app
+packs_enabled: true              # build a tailored email + cover note for every strong match
 preview_per_day: 5
 
 timezone: Asia/Kolkata
-send_window_hours: [9, 18]
-report_hour: 18
+send_window_hours: [9, 20]       # applications go out only between 09:00 and 20:00 IST
+report_hour: 21
 report:
-  update_every_hours: 2          # short Telegram update with only new strong matches
-  daily_summary_hour: 21
+  update_every_hours: 1          # after every hourly run: email you what was sent / what needs you
+  daily_summary_hour: 21         # full daily summary email once a day
+  email_to: arjun192005@gmail.com
 
-# Sending account (only used in preview/live mode). env_password = name of the secret, not the value.
+# Hourly loop (runs inside the web app, or `python -m hunter loop`)
+schedule:
+  every_minutes: 60
+
+# Sending account. env_password = name of the secret in .env, not the value.
 accounts:
   - id: main
     email: arjun192005@gmail.com
     env_password: GMAIL_APP_PASSWORD
     tier: top
-    daily_cap: 10
-    warmup_cap: 5
+    daily_cap: 25                # Gmail-safe volume for one-to-one applications
+    warmup_cap: 10               # first 7 days
+    per_run_cap: 4               # at most 4 applications per hourly run, spaced 40-110 s apart
 
 warmup_days: 7
-alerts_inbox: main               # inbox where Internshala / Wellfound / Cutshort / Naukri job alerts arrive
+alerts_inbox: main               # inbox where LinkedIn / Naukri / Internshala / Wellfound / Unstop job alerts arrive
 followup_after_days: 5
-min_score: 65                    # match score needed to show a job as a "strong match"
+auto_followup: false             # no automatic follow-up emails
+company_cooldown_days: 30        # never email the same company again within 30 days (one role per company)
+min_score: 60                    # shown as a match in the web app
+auto_apply_score: 70             # only used if require_approval is false
 top_score: 85
 
 llm:
@@ -77,6 +87,38 @@ roles:
     - " ai "
     - " ai/"
     - "(ai"
+    - robotics
+    - robot
+    - " ros"
+    - autonomous
+    - perception
+    - embedded
+    - iot
+    - data engineer
+    - mlops
+    - devops
+    - cloud
+    - web developer
+    - frontend
+    - front end
+    - front-end
+    - react
+    - node
+    - django
+    - flask
+    - developer intern
+    - software intern
+    - engineering intern
+    - technology intern
+    - tech intern
+    - it intern
+    - research intern
+    - trainee engineer
+    - graduate engineer trainee
+    - chatbot
+    - conversational
+    - gis
+    - geospatial
   exclude:
     - senior
     - sr.
@@ -134,12 +176,21 @@ freshness:
   unknown_date: keep
 
 locations:
-  anywhere: true
-  india_only: true                # drop on-site jobs abroad and remote jobs limited to other countries
+  # Remote: any location (except remote jobs only open to residents of another country, e.g. "Remote (US)").
+  # On-site / hybrid: only South India (south_india_words below). Everything else is filtered out.
+  onsite_only_south_india: true
+  india_only: true
   boost:
-    india: 5
+    india: 0
+    south_india: 5
     remote: 5
     tamil_nadu: 5
+  south_india_words: [tamil nadu, chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, hosur, vellore,
+                      erode, tiruppur, thanjavur, kanchipuram, chengalpattu, sriperumbudur, karnataka, bengaluru, bangalore,
+                      mysore, mysuru, mangalore, mangaluru, manipal, hubli, hubballi, belgaum, belagavi, davangere, kerala,
+                      kochi, cochin, ernakulam, trivandrum, thiruvananthapuram, kozhikode, calicut, thrissur, kollam,
+                      technopark, infopark, kakkanad, telangana, hyderabad, secunderabad, warangal, andhra pradesh,
+                      visakhapatnam, vizag, vijayawada, guntur, tirupati, amaravati, puducherry, pondicherry]
   india_words: [india, bengaluru, bangalore, chennai, madurai, coimbatore, hyderabad, pune, mumbai,
                 delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
                 bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun,
@@ -154,7 +205,7 @@ locations:
                 udaipur, jodhpur, ludhiana, amritsar, jalandhar, srinagar, jammu, shimla, panaji, kozhikode, calicut,
                 thrissur, kollam, manipal, hubli, belgaum, belagavi, davangere, gulbarga, mehsana, anand, bharuch]
   tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore]
-  remote_words: [remote, work from home, wfh, anywhere, distributed]
+  remote_words: [remote, work from home, wfh, anywhere, distributed, worldwide, global]
   foreign_words: [united states, " usa", " us)", "(us", "u.s.", us timezone, americas, canada, europe, " eu", " uk", united kingdom,
                   london, germany, berlin, france, paris, spain, netherlands, switzerland, austria, poland, ireland, emea,
                   latam, brazil, mexico, australia, singapore, japan, " cet", " est", " pst"]
@@ -171,15 +222,38 @@ jsearch:                          # Google Jobs via RapidAPI (covers LinkedIn/In
   base: "https://jsearch.p.rapidapi.com"
   paths: ["/search-v2", "/search"]
   queries:                        # free plan = 200 calls/month: 6 queries, at most once per 20 h (~180/month)
-    - {q: "AI ML intern in India", country: in}
-    - {q: "generative AI LLM intern in India", country: in}
-    - {q: "AI engineer fresher in India", country: in}
-    - {q: "machine learning engineer fresher in India", country: in}
-    - {q: "data science intern in India", country: in}
-    - {q: "python developer AI fresher in Chennai", country: in}
+    - {q: "AI ML intern in Bengaluru", country: in}
+    - {q: "AI engineer fresher in Bengaluru", country: in}
+    - {q: "machine learning data science intern in Chennai", country: in}
+    - {q: "AI ML intern in Hyderabad", country: in}
+    - {q: "remote AI ML internship", country: in}
+    - {q: "robotics software intern in India", country: in}
   date_posted: week
   pages: 1
   run_hours: [9, 15]
 
 remote_boards:                    # free public remote-job APIs, worldwide
-  keywords: [machine learning, ml, ai, llm, nlp, genai, generative, rag, data scien, python, ocr, computer vision]
+  keywords: [machine learning, ml, ai, llm, nlp, genai, generative, rag, data scien, python, ocr, computer vision,
+             robotics, data engineer, data analy, backend, full stack, software engineer, developer, intern, junior]
+
+# Indian internship / startup sites read directly. Only pages their robots.txt allows; no login, ever.
+india_sites:
+  unstop_queries: [machine learning, artificial intelligence, data science, python developer, robotics, generative ai]
+  internshala_pages:              # category listing pages (internshala.com/internships/<page>/)
+    - machine-learning-internship
+    - artificial-intelligence-ai-internship
+    - data-science-internship
+    - python-django-internship
+    - robotics-internship
+    - software-development-internship
+    - computer-vision-internship
+    - natural-language-processing-nlp-internship
+  internshala_job_pages:          # fresher jobs (internshala.com/jobs/<page>/)
+    - machine-learning-jobs
+    - data-science-jobs
+    - python-django-jobs
+  yc_pages: [software-engineer, science]   # ycombinator.com/jobs/role/<page> (YC startups)
+
+# Startup careers pages (any site). Job postings marked up for Google (schema.org JobPosting) are read
+# from these pages. Add a startup:  - https://example.com/careers
+career_pages: []

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "internsearch-demo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["tests/demo_server.py"],
+      "port": 8765
+    },
+    {
+      "name": "static-site",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8766", "--bind", "127.0.0.1", "--directory", "web/dist-static"],
+      "port": 8766
+    }
+  ]
+}

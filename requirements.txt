@@ -4,3 +4,7 @@ reportlab>=4.0
 dnspython>=2.4
 fastapi
 uvicorn
+truststore>=0.9
+python-multipart
+cryptography>=42
+httpx

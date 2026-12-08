@@ -8,7 +8,7 @@ phone: "+91 9025318491"
 github: github.com/Arjuncodx
 linkedin: linkedin.com/in/arjun-a-b93472268
 portfolio_link: https://github.com/Arjuncodx
-headline: AI/ML Engineer and M.Sc. Data Science student at Thiagarajar College of Engineering, Madurai (2022-2027), focused on Generative AI, LLMs and RAG
+headline: AI/ML Engineer and 5-Year Integrated M.Sc. Data Science student at Thiagarajar College of Engineering, Madurai (graduating 2027), focused on building end-to-end Generative AI and LLM applications (RAG, LLMs)
 
 # Used by the CGPA-cutoff filter (jobs demanding more than this are hidden).
 academics:
@@ -19,7 +19,7 @@ academics:
 
 education:
   - school: Thiagarajar College of Engineering, Madurai
-    degree: M.Sc. Data Science
+    degree: 5-Year Integrated M.Sc. Data Science
     detail: "CGPA: 6.15/10"
     years: 2022 - 2027
   - school: The TVS School, Madurai
@@ -76,15 +76,16 @@ experience:
     dates: Jul 2025 - Nov 2025
     bullets:
       - id: apa1
-        text: Engineered a multi-engine OCR system to extract key information from business documents.
+        text: Engineered a multi-engine OCR system to extract key information from business documents automatically.
       - id: apa2
-        text: Built an LLM-powered RAG solution enabling semantic search over the company's internal data.
+        text: Built an LLM-powered RAG search engine enabling semantic search across the company's internal data (5-month internship).
       - id: apa3
-        text: Automated document workflows with AI and deployed the resulting AI solutions.
+        text: Automated document-processing workflows and deployed the resulting AI solutions for daily use.
 
 achievements:
   - 1st Place, FarmwiseAI Campus Product Challenge 2026 (District IQ, Team Initiators)
-  - Joint Secretary, Association of Data Science, TCE
+  - Joint Secretary, Association of Data Science, TCE (organized technical symposiums and department events)
+  - Social Media Handler, Youth Red Cross (YRC)
 
 certifications:
   - AWS Academy Graduate - Cloud Foundations (AWS Academy, Aug 2026)

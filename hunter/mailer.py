@@ -7,7 +7,7 @@ import re
 import smtplib
 from email.header import decode_header, make_header
 from email.message import EmailMessage
-from email.utils import make_msgid, parseaddr
+from email.utils import formatdate, make_msgid, parseaddr
 
 from .common import CONFIG, env, log, now_ist, MASTER
 
@@ -17,6 +17,8 @@ class SendingLocked(Exception):
 
 
 def sending_mode():
+    if env("HUNTER_FAKE") == "1":  # test / demo runs can never send anything
+        return "dry_run"
     mode = CONFIG.get("mode", "dry_run")
     if mode == "live" and env("HUNTER_ALLOW_SEND") != "yes":
         log.warning("mode=live but HUNTER_ALLOW_SEND is not 'yes' -> forcing dry_run")
@@ -53,6 +55,7 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
     msg["From"] = f"{MASTER['name']} <{acc['email']}>"
     msg["To"] = to_addr
     msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=acc["email"].split("@")[1])
     if reply_to_msgid:
         msg["In-Reply-To"] = reply_to_msgid
@@ -68,7 +71,142 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
     return msg["Message-ID"]
 
 
-def fetch_replies(acc, known_addrs, days=4):
+def send_self(subject, text, html=None):
+    """Report email to yourself (report.email_to), from the main account. Works in every mode: it never reaches a company."""
+    if env("HUNTER_FAKE") == "1":
+        return False
+    to = ((CONFIG.get("report") or {}).get("email_to") or "").strip()
+    acc = CONFIG["accounts"][0]
+    pw = password(acc)
+    if not to or not pw:
+        log.info("report email skipped (%s)", "no report.email_to" if not to else "no GMAIL_APP_PASSWORD")
+        return False
+    msg = EmailMessage()
+    msg["From"] = f"InternSearch <{acc['email']}>"
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=acc["email"].split("@")[1])
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(acc["email"], pw)
+        s.send_message(msg)
+    return True
+
+
+# ---------------------------------------------------------------- Gmail drafts (cloud mode: you press Send in Gmail)
+def _imap(acc):
+    pw = password(acc)
+    if not pw:
+        raise SendingLocked(f"no app password for {acc['id']}")
+    m = imaplib.IMAP4_SSL("imap.gmail.com", timeout=60)
+    m.login(acc["email"], pw)
+    return m
+
+
+def _folder(m, flag, fallback):
+    """Gmail's Drafts / Sent / All Mail folder, whatever language the account uses."""
+    _, rows = m.list()
+    for r in rows or []:
+        line = r.decode(errors="ignore")
+        if flag in line:
+            name = line.rsplit(' "/" ', 1)[-1].strip()
+            return name if name.startswith('"') else f'"{name}"'
+    return f'"{fallback}"'
+
+
+def build_message(acc, to_addr, subject, body, attachment=None):
+    msg = EmailMessage()
+    msg["From"] = f"{MASTER['name']} <{acc['email']}>"
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=acc["email"].split("@")[1])
+    msg.set_content(body)
+    if attachment:
+        with open(attachment, "rb") as fh:
+            msg.add_attachment(fh.read(), maintype="application", subtype="pdf",
+                               filename=f"{MASTER['name'].replace(' ', '_')}_Resume.pdf")
+    return msg
+
+
+def save_draft(acc, to_addr, subject, body, attachment=None):
+    """Put the application in Gmail > Drafts (resume attached). Nothing is sent: you open it, check it, press Send."""
+    msg = build_message(acc, to_addr, subject, body, attachment)
+    if env("HUNTER_FAKE") == "1":
+        return msg["Message-ID"]
+    m = _imap(acc)
+    try:
+        typ, _ = m.append(_folder(m, "\\Drafts", "[Gmail]/Drafts"), "(\\Draft)",
+                          imaplib.Time2Internaldate(now_ist()), msg.as_bytes())
+        if typ != "OK":
+            raise RuntimeError("Gmail did not accept the draft")
+    finally:
+        m.logout()
+    return msg["Message-ID"]
+
+
+def draft_states(acc, drafts):
+    """drafts: [(job_id, message_id, to_addr, since_date)]. Returns {job_id: 'sent'|'draft'|'gone'}.
+    'sent' = an email to that address is in Sent since the draft was made (you sent it, edited or not),
+    'gone' = no longer in Drafts and nothing sent (you deleted it)."""
+    out = {}
+    if not drafts or env("HUNTER_FAKE") == "1":
+        return out
+    m = _imap(acc)
+    try:
+        m.select(_folder(m, "\\Sent", "[Gmail]/Sent Mail"), readonly=True)
+        for jid, _mid, to, since in drafts:
+            d = since.strftime("%d-%b-%Y")
+            _, ids = m.search(None, f'(SINCE "{d}" TO "{to}")')
+            if ids and ids[0].split():
+                out[jid] = "sent"
+        m.select(_folder(m, "\\Drafts", "[Gmail]/Drafts"), readonly=True)
+        for jid, mid, _to, _since in drafts:
+            if jid in out:
+                continue
+            _, ids = m.search(None, f'(HEADER Message-ID "{mid}")')
+            out[jid] = "draft" if ids and ids[0].split() else "gone"
+    finally:
+        m.logout()
+    return out
+
+
+def read_commands(acc, days=10):
+    """Emails you send yourself with 'InternSearch' in the subject (or replies to its report emails).
+    Returns [(key, text)] with the quoted part of replies removed."""
+    if env("HUNTER_FAKE") == "1" or not password(acc):
+        return []
+    out = []
+    m = _imap(acc)
+    try:
+        m.select(_folder(m, "\\All", "[Gmail]/All Mail"), readonly=True)
+        since = (now_ist().date().fromordinal(now_ist().date().toordinal() - days)).strftime("%d-%b-%Y")
+        _, ids = m.search(None, f'(SINCE "{since}" FROM "{acc["email"]}" SUBJECT "InternSearch")')
+        for num in ids[0].split()[-100:]:
+            _, data = m.fetch(num, "(BODY.PEEK[])")
+            msg = email.message_from_bytes(data[0][1])
+            if "InternSearch <" in msg.get("From", ""):
+                continue  # the reports themselves
+            body = ""
+            for part in msg.walk():
+                if part.get_content_type() == "text/plain" and not part.get_filename():
+                    body = part.get_payload(decode=True).decode(part.get_content_charset() or "utf-8", "ignore")
+                    break
+            lines = []
+            for line in body.splitlines():
+                if line.startswith(">") or re.match(r"^On .+ wrote:\s*$", line):
+                    break
+                lines.append(line)
+            out.append((msg.get("Message-ID") or f"{msg.get('Date')}|{msg.get('Subject')}", "\n".join(lines)))
+    finally:
+        m.logout()
+    return out
+
+
+def fetch_replies(acc, known_addrs, known_domains=frozenset(), days=4):
     """Yield (from_addr, subject, snippet, date, key) for mails from people we emailed, plus bounces."""
     pw = password(acc)
     if not pw:
@@ -86,7 +224,7 @@ def fetch_replies(acc, known_addrs, days=4):
             frm = parseaddr(msg.get("From", ""))[1].lower()
             subj = str(make_header(decode_header(msg.get("Subject", ""))))
             bounce = "mailer-daemon" in frm or "postmaster" in frm
-            if frm not in known_addrs and not bounce:
+            if frm not in known_addrs and frm.split("@")[-1] not in known_domains and not bounce:
                 continue
             body = ""
             for part in msg.walk():

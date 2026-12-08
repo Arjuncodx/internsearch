@@ -54,6 +54,7 @@ class Runner:
 
     def _run(self, sources, max_score):
         con = connect()
+        llm.reset_run()
         llm.use_db(con)
         try:
             pipeline.RUN_DEADLINE = time.time() + 40 * 60  # module default is set at import time
@@ -231,6 +232,8 @@ def search_status():
 def profile():
     keys = {k: bool(env(k)) for k in ("GEMINI_API_KEY", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "GMAIL_APP_PASSWORD",
                                       "TELEGRAM_BOT_TOKEN")}
+    keys["AI"] = bool(llm.provider()) or bool(env("HUNTER_FAKE"))
+    keys["provider"] = llm.provider()
     return {"name": MASTER["name"], "headline": MASTER.get("headline", ""), "academics": MASTER.get("academics", {}),
             "skills": {k: v["items"] for k, v in MASTER["skills"].items()},
             "projects": [p["title"] for p in MASTER.get("projects", [])],

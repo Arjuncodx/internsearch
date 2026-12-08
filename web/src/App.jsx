@@ -365,7 +365,7 @@ export default function App() {
     intern: jobs.filter((j) => j.kind === "internship" && j.user_status !== "hidden").length,
   }), [jobs]);
 
-  const missingKey = profile && !profile.keys.GEMINI_API_KEY;
+  const missingKey = profile && !profile.keys.AI;
   const blockedCount = stats ? Object.entries(stats.reject_reasons || {}).filter(([k]) => !["needs 3+ yrs", "not your role", "other"].includes(k)).reduce((a, [, v]) => a + v, 0) : 0;
   const reset = () => setF({ q: "", kind: [], comp: [], mode: [], region: [], min: 50, sort: "match", status: "all" });
 
@@ -422,7 +422,7 @@ export default function App() {
         {missingKey && (
           <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-100">
             <KeyRound className="mt-0.5 size-5 shrink-0 text-amber-300" />
-            <div>Add your Gemini key to <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-amber-200">E:\internsearch\.env</code> as <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-amber-200">GEMINI_API_KEY=…</code> and restart. The AI filter and match scores need it.</div>
+            <div>Add an AI key to <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-amber-200">E:\internsearch\.env</code> (<code className="rounded bg-zinc-900 px-1.5 py-0.5 text-amber-200">GROK_API_KEY=…</code> or <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-amber-200">GEMINI_API_KEY=…</code>) and restart. The AI filter and match scores need it.</div>
           </div>
         )}
         {run?.error && !run.running && (

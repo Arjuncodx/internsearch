@@ -26,6 +26,111 @@ _EXCLUDE = ("image", "tts", "audio", "live", "embedding", "omni")  # gemini-omni
 _MODELS_PER_CALL = 3
 
 
+# ---------------------------------------------------------------- Grok (xAI) / Groq: OpenAI-style chat API
+_OAI_KEYS = ("GROK_API_KEY", "XAI_API_KEY", "GROQ_API_KEY")
+_oai = {}  # base, key, models (cached for the run)
+
+
+def provider():
+    """'gemini' when a Gemini key is set, else 'xai' / 'groq' from the key prefix, else ''."""
+    if env(_KEYS["free"]) or env(_KEYS["paid"]):
+        return "gemini"
+    key = next((env(k) for k in _OAI_KEYS if env(k)), "")
+    if not key:
+        return ""
+    return "groq" if key.startswith("gsk_") else "xai"
+
+
+def _has_oai():
+    return any(env(k) for k in _OAI_KEYS)
+
+
+_oai_only = False  # set once Gemini's quota is used up: the rest of the run goes to Grok/Groq
+
+
+def _oai_setup():
+    if _oai:
+        return _oai
+    key = next(env(k) for k in _OAI_KEYS if env(k))
+    base = "https://api.groq.com/openai/v1" if key.startswith("gsk_") else "https://api.x.ai/v1"
+    r = requests.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"}, timeout=30)
+    if r.status_code != 200:
+        raise RuntimeError(f"{provider()} model list failed ({r.status_code}): {_safe(r.text[:200], key)}")
+    names = [m["id"] for m in r.json().get("data", [])]
+    names = [n for n in names if not any(x in n.lower() for x in
+                                         ("image", "vision", "whisper", "tts", "embed", "guard", "audio", "imagine", "video", "orpheus", "allam"))]
+    fixed = (CONFIG.get("llm") or {}).get("chat_model", "auto")
+
+    def rank(n):  # cheap + fast first: grok "fast"/"mini"; on Groq the big llama / gpt-oss models
+        low = n.lower()
+        if "groq" in base:
+            pref = ["gpt-oss-120b", "llama-3.3-70b", "llama-4", "qwen", "gpt-oss-20b", "llama"]
+        else:
+            pref = ["fast", "mini", "grok-4", "grok-3", "grok"]
+        return (next((i for i, p in enumerate(pref) if p in low), 99), "beta" in low or "preview" in low, -len(low))
+    names.sort(key=rank)
+    if fixed and fixed != "auto":
+        names = [fixed] + [n for n in names if n != fixed]
+    if not names:
+        raise RuntimeError("no usable chat model for this key")
+    _oai.update(base=base, key=key, models=names)
+    log.info("AI provider: %s, models: %s", provider(), ", ".join(names[:3]))
+    return _oai
+
+
+def _ask_oai(prompt, temperature):
+    global _last, _calls, _fails_in_row
+    cfg = CONFIG["llm"]
+    if _calls >= cfg["max_calls_per_run"]:
+        raise LLMBudgetExceeded()
+    o = _oai_setup()
+    msgs = [{"role": "system", "content": "Reply with one JSON object only."}, {"role": "user", "content": prompt}]
+    for model in o["models"][:_MODELS_PER_CALL]:
+        if model in _bad["free"]:
+            continue
+        for attempt in range(3):
+            wait = cfg.get("chat_seconds_between_calls", 1.0) - (time.time() - _last)
+            if wait > 0:
+                time.sleep(wait)
+            _last, _calls = time.time(), _calls + 1
+            try:
+                r = requests.post(f"{o['base']}/chat/completions", timeout=90,
+                                  headers={"Authorization": f"Bearer {o['key']}"},
+                                  json={"model": model, "messages": msgs, "temperature": temperature,
+                                        "response_format": {"type": "json_object"}})
+            except requests.RequestException as e:
+                log.warning("LLM %s network error: %s", model, _safe(e, o["key"]))
+                time.sleep(3)
+                continue
+            if r.status_code == 429:  # rate limit: wait it out (Retry-After if given)
+                if re.search(r"credit|quota|billing|exhausted|spending", r.text, re.I) and "rate" not in r.text.lower():
+                    raise LLMBudgetExceeded("AI key has no credits left")
+                time.sleep(min(30, float(r.headers.get("retry-after") or 8)))
+                continue
+            if r.status_code in (401, 402, 403):
+                log.warning("LLM %s %s: %s", model, r.status_code, _safe(r.text[:300], o["key"]))
+                raise LLMBudgetExceeded(f"AI key refused ({r.status_code}): check the key / credits")
+            if r.status_code != 200:
+                log.warning("LLM %s %s: %s", model, r.status_code, _safe(r.text[:300], o["key"]))
+                _bad["free"].add(model)
+                break
+            try:
+                text = r.json()["choices"][0]["message"]["content"]
+                text = re.sub(r"^```(?:json)?|```$", "", text.strip()).strip()
+                res = json.loads(text)
+                if isinstance(res, list) and res and isinstance(res[0], dict):
+                    res = res[0]
+            except (KeyError, IndexError, ValueError) as e:
+                log.warning("LLM %s bad output (%s)", model, e)
+                continue
+            _fails_in_row = 0
+            return res
+    _fails_in_row += 1
+    if _fails_in_row >= 4:
+        raise LLMBudgetExceeded("4 LLM calls in a row failed")
+    raise RuntimeError("LLM call failed")
+
+
 class LLMBudgetExceeded(Exception):
     pass
 
@@ -40,6 +145,17 @@ class _KeyExhausted(Exception):
 
 class _QualityUnavailable(Exception):
     """Every quality model tried failed with a mix of 503/5xx, timeout, 404 and quota-429: fall back to flash-lite."""
+
+
+def reset_run():
+    """Web app: each search is a fresh run (call budget, failed-model lists, provider switch)."""
+    global _calls, _fails_in_row, _oai_only, _key_name
+    _calls = _fails_in_row = 0
+    _oai_only, _key_name = False, "free"
+    for v in _bad.values():
+        v.clear()
+    _models.clear()
+    _oai.clear()
 
 
 def use_db(con):
@@ -159,6 +275,24 @@ def ask_json(prompt, temperature=0.3, kind="fast"):
     global _key_name
     if fake_mode():
         return _fake(prompt)
+    global _oai_only
+    if provider() in ("xai", "groq") or _oai_only:
+        return _ask_oai(prompt, temperature)
+    if _has_oai():  # Gemini first; Grok/Groq takes over when Gemini is out of quota or busy
+        try:
+            return _ask_gemini(prompt, temperature, kind)
+        except LLMBudgetExceeded as e:
+            log.info("Gemini unavailable (%s): switching to %s for the rest of the run", e, "Groq" if
+                     next(env(k) for k in _OAI_KEYS if env(k)).startswith("gsk_") else "Grok")
+            _oai_only = True
+            return _ask_oai(prompt, temperature)
+        except LLMBusy:
+            return _ask_oai(prompt, temperature)
+    return _ask_gemini(prompt, temperature, kind)
+
+
+def _ask_gemini(prompt, temperature, kind):
+    global _key_name
     if _key_name == "free" and not env(_KEYS["free"]) and env(_KEYS["paid"]):
         _key_name = "paid"
     while True:

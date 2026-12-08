@@ -1,93 +1,92 @@
-# MASTER PROFILE: the only source of truth for emails and cover notes.
+# MASTER PROFILE: the only source of truth for scoring, emails and cover notes.
 # Emails may reword these facts but never add facts, numbers or tools not written here.
-# Projects with status "in_progress" may ONLY be described as being built ("I'm building…"), never as finished.
-name: Pragadeeswaran S S
-first_name: Pragadeeswaran
+name: Arjun A
+first_name: Arjun
 location: Madurai, Tamil Nadu, India
-phone: "+91 98421 78780"
-github: github.com/coderpragadeeswaran
-linkedin: linkedin.com/in/pragadeeswaran-ss-4b97972b1
-portfolio_link: https://github.com/coderpragadeeswaran/geo-cascadia
-headline: Integrated M.Sc. Data Science student at Thiagarajar College of Engineering, Madurai (2022-2027)
+email: arjun192005@gmail.com
+phone: "+91 9025318491"
+github: github.com/Arjuncodx
+linkedin: linkedin.com/in/arjun-a-b93472268
+portfolio_link: https://github.com/Arjuncodx
+headline: AI/ML Engineer and M.Sc. Data Science student at Thiagarajar College of Engineering, Madurai (2022-2027), focused on Generative AI, LLMs and RAG
+
+# Used by the CGPA-cutoff filter (jobs demanding more than this are hidden).
+academics:
+  cgpa: 6.15
+  hsc_percent: 75.5
+  sslc_percent: 77.14
+  graduation_year: 2027
 
 education:
   - school: Thiagarajar College of Engineering, Madurai
-    degree: Integrated M.Sc. Data Science
-    detail: "CGPA: 7.72"
+    degree: M.Sc. Data Science
+    detail: "CGPA: 6.15/10"
     years: 2022 - 2027
-  - school: Thiagarajar Model Higher Secondary School, Madurai
-    degree: "12th: 93.3% (2022) | 10th: 89.4% (2020)"
+  - school: The TVS School, Madurai
+    degree: "HSC: 75.5% (2022)"
+    detail: ""
+    years: ""
+  - school: Lakshmi School, Madurai
+    degree: "SSLC: 77.14% (2020)"
     detail: ""
     years: ""
 
 skills:
-  stats: {label: "Statistics & Analytics", items: [Hypothesis Testing, Regression, Time-Series Forecasting, A/B Testing, Statsmodels, Scikit-learn]}
-  llm: {label: "LLM / NLP", items: [RAG, Multi-Agent LLM Systems, Gemini API, Amazon Bedrock (Nova), NER, Transformers]}
-  cv: {label: "Computer Vision & Geospatial", items: [YOLOv8, OpenCV, PaddleOCR, Vision-Language Models, PostGIS, OpenStreetMap, Street View API]}
-  data: {label: "Data, Backend & Tools", items: [Python, SQL, DuckDB, PostgreSQL, MongoDB, Pandas, NumPy, Excel, FastAPI, React, ECharts, AWS EC2, Git]}
+  lang: {label: "Programming", items: [Python, C++]}
+  genai: {label: "Generative AI & NLP", items: [Large Language Models (LLMs), Retrieval-Augmented Generation (RAG), Prompt Engineering, Natural Language Processing (NLP), LangChain, Gemini API]}
+  retrieval: {label: "Vector Search & Embeddings", items: [Pinecone, Hugging Face Embeddings, Semantic Search, Multilingual Search]}
+  ocr: {label: "Machine Learning & OCR", items: [Machine Learning, Optical Character Recognition (OCR), Multi-Engine OCR, Information Extraction, Workflow Automation]}
+  web: {label: "Backend, Frontend & Cloud", items: [FastAPI, REST APIs, API Integration, React, Streamlit, AWS]}
+  data: {label: "Data & GIS", items: [Data Analytics, Data Visualization, GIS Mapping]}
+  tools: {label: "AI-Assisted Development", items: [Claude Code]}
 
 projects:
-  - id: geo
+  - id: diq
     status: done
-    title: "GEO-CASCADIA: Street View GeoAI for Urban Asset Intelligence"
-    stack: YOLOv8, PaddleOCR, VLM, PostGIS, FastAPI, React, AWS
-    dates: Sep 2026 - Nov 2026
-    note: Finalist (top 9 teams), FarmwiseAI GeoAI Hackathon 2026 - team of 2
-    link: github.com/coderpragadeeswaran/geo-cascadia
-    bullets:
-      - id: geo1
-        text: Turned Google Street View imagery into a geolocated inventory of buildings, streetlights and poles.
-      - id: geo2
-        text: Raised trust in the model by catching train/val duplicate leakage, then rebuilt the vision cascade (YOLOv8s -> PaddleOCR -> Nova Lite VLM) to 0.625 weighted F1 on 150 held-out photos.
-      - id: geo3
-        text: Located buildings to a 2.52 m median error on 240 buildings (vs a 7.25 m baseline) using geodesic triangulation and PostGIS matching to OSM footprints.
-      - id: geo4
-        text: Shipped on AWS GPU EC2 with role-based workflows for Commissioner, Zonal and Field staff.
-  - id: iw
-    status: in_progress
-    title: "Insightwell: Voice-Driven AI Data Analyst (in progress)"
-    stack: FastAPI, React, DuckDB, Gemini API, Statsmodels, Scikit-learn, ECharts
-    dates: Nov 2026 - Present
-    note: ""
+    title: "District IQ: AI-Powered District Intelligence Platform"
+    stack: RAG, LLMs, NLP, GIS, React, FastAPI
+    dates: Jul 2026 - Nov 2026
+    note: 1st Place, FarmwiseAI Campus Product Challenge (Team Initiators)
     link: ""
     bullets:
-      - id: iw1
-        text: Making data analysis conversational - say "Hey Jarvis", ask a question or drop in an Excel/CSV file, and get a live dashboard with the right charts and plain-language findings.
-      - id: iw2
-        text: Improving answer reliability with a multi-agent panel (analyst, statistician, skeptic) and a judge model that resolves contradictions before anything is shown.
-      - id: iw3
-        text: Keeping results honest with a self-benchmarking engine - several forecasting and statistical methods are tested on held-out data, and only those that beat a simple baseline are used.
-  - id: cw
-    status: in_progress
-    title: "Citewise: Citation-Grounded Document Q&A Chatbot (in progress)"
-    stack: Python, FAISS, BM25, Sentence-Transformers, Cross-Encoder Re-ranking, Gemini API, FastAPI
-    dates: Nov 2026 - Present
-    note: ""
+      - id: diq1
+        text: Built District IQ, an AI decision-support platform that unifies citizen grievances, government data and news into one dashboard for the District Collector.
+      - id: diq2
+        text: Engineered a multilingual RAG search engine with LLMs and a Jarvis voice assistant, letting the Collector query district data by text or voice in English and Tamil.
+      - id: diq3
+        text: Implemented GIS incident mapping and officer task-tracking workflows; full stack in React and FastAPI.
+  - id: tce
+    status: done
+    title: "TCE RAG Chat Assistant: Campus Question-Answering Chatbot"
+    stack: LangChain, Pinecone, Google Gemini, Hugging Face Embeddings, Streamlit
+    dates: Jan 2025 - Mar 2025
+    note: Independent project
     link: ""
     bullets:
-      - id: cw1
-        text: Making long documents answerable with a chatbot that cites the source passage behind every answer.
-      - id: cw2
-        text: Improving retrieval with hybrid keyword + semantic search and re-ranking, measured on a hand-written question set for answer faithfulness.
+      - id: tce1
+        text: Developed a RAG chatbot answering questions about Thiagarajar College of Engineering from its official website, with a Streamlit Q&A web app.
+      - id: tce2
+        text: Built semantic retrieval with LangChain, Hugging Face embeddings and the Pinecone vector database, with Google Gemini generating context-aware responses.
 
 experience:
-  - id: tk
-    company: Techknowledgey
-    location: Bangalore
-    role: Data Analytics Intern
-    dates: Jun 2025 - Dec 2025
+  - id: apa
+    company: Aparajitha Corporate Services
+    location: Madurai
+    role: Machine Learning Intern
+    dates: Jul 2025 - Nov 2025
     bullets:
-      - id: tk1
-        text: Worked on a RAG-based pipeline that extracts text and images from books and checks them against the source, flagging mismatches.
-  - id: zoho
-    company: Zoho Corporation
-    location: Chennai
-    role: ML Trainee Intern
-    dates: May 2025 - Jun 2025
-    bullets:
-      - id: zoho1
-        text: Built a Transformer-based Named Entity Recognition (NER) model - data preprocessing, training and evaluation.
+      - id: apa1
+        text: Engineered a multi-engine OCR system to extract key information from business documents.
+      - id: apa2
+        text: Built an LLM-powered RAG solution enabling semantic search over the company's internal data.
+      - id: apa3
+        text: Automated document workflows with AI and deployed the resulting AI solutions.
+
+achievements:
+  - 1st Place, FarmwiseAI Campus Product Challenge 2026 (District IQ, Team Initiators)
+  - Joint Secretary, Association of Data Science, TCE
 
 certifications:
-  - Python for Data Science, AI and Development - IBM
-  - Introduction to Generative AI - Google Cloud
+  - AWS Academy Graduate - Cloud Foundations (AWS Academy, Aug 2026)
+  - AWS Cloud Practitioner Essentials - AWS Skill Builder
+  - Introduction to Data Analytics - IBM

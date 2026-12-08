@@ -5,6 +5,7 @@
   python -m hunter check-companies     # which board slugs in companies.yaml exist
   python -m hunter find-boards         # find Greenhouse/Lever/Ashby/Workable boards for startups.txt
   python -m hunter report             # rebuild DIGEST.md + send WhatsApp report now
+  python -m hunter web                # local web app at http://127.0.0.1:8000
 * sending only happens when config mode is preview/live (default dry_run never sends)."""
 import sys
 
@@ -17,6 +18,11 @@ from .sources import boards
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "run"
+    if cmd == "web":
+        from . import web
+        print("InternSearch running at http://127.0.0.1:8000  (Ctrl+C to stop)")
+        web.serve()
+        return
     con = connect()
     llm.use_db(con)  # paid-key daily call counter lives in the meta table
     log.info("Hunter %s | mode=%s", cmd, sending_mode())

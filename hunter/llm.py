@@ -122,26 +122,27 @@ def _fake(prompt):
     # Minimal believable answers so the pipeline can be tested offline.
     if "TASK: SCORE" in prompt:
         title = re.search(r"TITLE: (.*)", prompt).group(1).lower()
-        s = 88 if ("data" in title or "machine" in title or "gis" in title) else 40
+        s = 88 if any(w in title for w in ("data", "machine", " ai", "ai ", "llm", "genai", "python", "ml")) else 40
         return {"score": s, "reason": "fake score", "pay": "not listed", "rounds": "not listed",
-                "contact_email": "", "domain": "example.com", "level_ok": True}
+                "contact_email": "", "domain": "example.com", "level_ok": True, "company_type": "startup",
+                "work_mode": "onsite", "summary": "Fake summary: build and ship AI features.", "applicants": None}
     if "TASK: PACK" in prompt:
         comp = re.search(r"COMPANY: (.*)", prompt).group(1)
         role = re.search(r"ROLE: (.*)", prompt).group(1)
         return {"bullet_order": ["geo3", "geo2", "geo1", "geo4", "tk1", "zoho1"], "rewrites": {},
                 "skill_rows": ["cv", "geo", "ml", "data", "backend"],
                 "angle": "Built and deployed a full CV + GIS pipeline end to end.",
-                "email_subject": f"{role} application - Pragadeeswaran (Data Science, TCE)",
+                "email_subject": f"{role} application - Arjun (Data Science, TCE)",
                 "email_body": (f"Hi Hiring Team,\n\nI'm applying for the {role} role at {comp}. You need someone who can take a "
                                "vision model from data to a working product. In GEO-CASCADIA I built a Street View system that "
                                "geolocates city assets with a 2.52 m median error on 240 buildings: "
                                "https://github.com/coderpragadeeswaran/geo-cascadia\n\nMy resume is attached. Could we do a "
-                               "short call this week?\n\nPragadeeswaran\nIf this isn't the right inbox, just tell me and I won't follow up."),
+                               "short call this week?\n\nArjun\nIf this isn't the right inbox, just tell me and I won't follow up."),
                 "cover_note": "I built GEO-CASCADIA, a Street View pipeline (YOLOv8s, PaddleOCR, PostGIS) deployed on AWS.",
                 "interview_prep": [{"q": "How did you measure positioning error?", "a": "Against OSM footprints on 240 buildings; 2.52 m median."}],
                 "gaps": ["Docker", "Spark"]}
     if "TASK: FOLLOWUP" in prompt:
-        return {"body": "Hi,\n\nJust following up on my note from last week. Happy to share more if it helps.\n\nThanks,\nPragadeeswaran"}
+        return {"body": "Hi,\n\nJust following up on my note from last week. Happy to share more if it helps.\n\nThanks,\nArjun"}
     if "TASK: REPLY" in prompt:
         return {"kind": "positive", "summary": "fake reply summary", "rounds": "not mentioned"}
     if "TASK: ALERT" in prompt:

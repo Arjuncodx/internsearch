@@ -1,79 +1,81 @@
 # ---------------------------------------------------------------
-# Hunter config. Edit freely; secrets live in GitHub Actions secrets.
+# Hunter config for Arjun A. Edit freely; secrets live in .env (local) or GitHub Actions secrets.
 # ---------------------------------------------------------------
 
-# dry_run = build everything (resumes, emails, packs, report) but NEVER send anything.
+# dry_run = find, filter and score jobs, build drafts, but NEVER send any email.
 # preview = emails go only to REVIEW_TO (your own inbox), never to recruiters.
-# live    = real sending. Also needs the secret HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
-mode: live
-packs_enabled: true              # false = pack building paused; discovery/scoring/digest/Telegram keep running
+# live    = real sending. Also needs HUNTER_ALLOW_SEND=yes, so it can't happen by accident.
+mode: dry_run
+packs_enabled: false             # email/cover-note packs are off; the web app shows jobs + apply links
 preview_per_day: 5
 
 timezone: Asia/Kolkata
-send_window_hours: [9, 18]        # IST; runs outside this only discover/report
-report_hour: 18                   # (older setting; the daily summary now uses report.daily_summary_hour)
+send_window_hours: [9, 18]
+report_hour: 18
 report:
-  update_every_hours: 2           # short Telegram update with only new items (strong matches, emails, replies)
-  daily_summary_hour: 22          # full daily summary on the first run at/after this hour (IST)
+  update_every_hours: 2          # short Telegram update with only new strong matches
+  daily_summary_hour: 21
 
-# Sending accounts. env_* are names of GitHub secrets, not the values.
+# Sending account (only used in preview/live mode). env_password = name of the secret, not the value.
 accounts:
-  - id: student
-    email: pragadeeswaranss@student.tce.edu
-    env_password: STUDENT_APP_PASSWORD
-    tier: top                     # gets the best-scoring jobs
+  - id: main
+    email: arjun192005@gmail.com
+    env_password: GMAIL_APP_PASSWORD
+    tier: top
     daily_cap: 10
-    warmup_cap: 5                 # first 7 days
-  - id: gmail1
-    email: pragadeeswarands45@gmail.com
-    env_password: GMAIL1_APP_PASSWORD
-    tier: normal
-    daily_cap: 20
-    warmup_cap: 20
-  - id: gmail2
-    email: pragadeeswaran200412@gmail.com
-    env_password: GMAIL2_APP_PASSWORD
-    tier: normal
-    daily_cap: 20
-    warmup_cap: 20
+    warmup_cap: 5
 
 warmup_days: 7
-alerts_inbox: gmail2              # inbox where portal job alerts are delivered
+alerts_inbox: main               # inbox where Internshala / Wellfound / Cutshort / Naukri job alerts arrive
 followup_after_days: 5
-min_score: 70                     # LLM match score needed to act on a job
-top_score: 85                     # >= this goes to the "top" account
+min_score: 65                    # match score needed to show a job as a "strong match"
+top_score: 85
 
 llm:
-  model: auto                     # auto = newest stable Gemini flash model; or a fixed name
-  max_calls_per_run: 150          # Gemini paid tier
-  min_seconds_between_calls: 4.5  # free-tier rate limit safety
+  model: auto                    # auto = newest stable Gemini flash model
+  max_calls_per_run: 150
+  min_seconds_between_calls: 4.5
 
+# Title must contain one of these (lower-case substring match)
 roles:
   include:
-    - data scien
-    - data analy
-    - machine learning
-    - ml engineer
     - ai engineer
     - ai/ml
+    - ai ml
+    - ml engineer
+    - machine learning
+    - genai
+    - gen ai
+    - generative ai
+    - llm
+    - nlp
+    - " rag"
+    - data scien
+    - data analy
+    - analytics
     - deep learning
     - computer vision
-    - nlp
-    - llm
-    - generative ai
-    - gen ai
-    - gis
-    - geospatial
-    - remote sensing
-    - business analy
-    - analytics
-    - python developer
+    - ocr
+    - document ai
+    - automation
+    - prompt engineer
+    - applied scientist
+    - research engineer
+    - python
+    - backend
+    - fastapi
+    - full stack
+    - fullstack
     - software engineer
     - software developer
-    - backend
+    - sde
+    - " ai "
+    - " ai/"
+    - "(ai"
   exclude:
     - senior
     - sr.
+    - " sr "
     - lead
     - principal
     - staff
@@ -81,66 +83,94 @@ roles:
     - director
     - head of
     - architect
+    - vp
     - "10+ years"
     - "5+ years"
     - "4+ years"
     - "3+ years"
+    - " iii"
+    - "-iii"
+    - " ii,"
+    - "sde 3"
+    - "sde-3"
+    - "engineer 3"
+    - "engineer iii"
+    - " sales"
+    - "sales "
+    - account executive
+    - marketing
+    - recruit
+    - talent acquisition
+    - customer success
+    - business development
+    - contributor
+    - annotator
+    - one-time task
+    - freelance
+    - operations monitor
+    - "record videos"
+    - "3-5 y"
+    - "4-6 y"
+    - "5-8 y"
 
 levels:
-  prefer: [intern, internship, trainee, fresher, graduate, entry level, junior, "0-1", "0-2", associate]
+  prefer: [intern, internship, trainee, fresher, graduate, entry level, junior, "0-1", "0-2", associate, new grad]
 
 company_preference:              # startups + AI companies first, big IT services last (added to the match score)
   boost: {ai_company: 10, startup: 8, product_midsize: 3}
-  penalty: {big_it_services: -25, big_tech: -10, conglomerate: -15}
+  penalty: {big_it_services: -25, big_tech: -5, conglomerate: -15}
   big_it_names: [tcs, tata consultancy, infosys, wipro, cognizant, hcl, accenture, capgemini, tech mahindra, ltimindtree,
-                 mindtree, zoho, ibm, deloitte, ey, kpmg, pwc, genpact, mphasis, hexaware, persistent, cgi, dxc, virtusa,
-                 ust global, l&t technology, birlasoft, coforge, sonata, zensar, mastek, syntel, igate, oracle, sap]
+                 mindtree, ibm, deloitte, ey, kpmg, pwc, genpact, mphasis, hexaware, persistent, cgi, dxc, virtusa,
+                 ust global, l&t technology, birlasoft, coforge, sonata, zensar, mastek, syntel, igate]
 
 freshness:
-  max_age_days: 7                 # older postings are rejected / expired
-  boost_days: 2                   # +5 score if posted within this many days
-  unknown_date: keep              # keep | reject jobs with no posting date
+  max_age_days: 21                # older postings are hidden
+  boost_days: 3                   # +5 score if posted within this many days
+  unknown_date: keep
 
 locations:
-  anywhere: true                  # India + abroad, any city
-  # boosts added to the match score (jobs are never rejected for location)
+  anywhere: true
+  india_only: true                # drop on-site jobs abroad and remote jobs limited to other countries
   boost:
     india: 5
     remote: 5
     tamil_nadu: 5
   india_words: [india, bengaluru, bangalore, chennai, madurai, coimbatore, hyderabad, pune, mumbai,
                 delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
-                bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun]
-  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu]
+                bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun,
+                bhubaneswar, visakhapatnam, vizag, mysore, mysuru, mangalore, salem, tirunelveli, karnataka,
+                maharashtra, telangana, tamil nadu, kerala, gujarat]
+  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore]
   remote_words: [remote, work from home, wfh, anywhere, distributed]
+  foreign_words: [united states, " usa", " us)", "(us", "u.s.", us timezone, americas, canada, europe, " eu", " uk", united kingdom,
+                  london, germany, berlin, france, paris, spain, netherlands, switzerland, austria, poland, ireland, emea,
+                  latam, brazil, mexico, australia, singapore, japan, " cet", " est", " pst"]
 
 adzuna:
-  queries: ["data scientist intern", "data analyst intern", "machine learning intern",
-            "ai engineer fresher", "gis analyst", "data analyst fresher", "python developer fresher",
-            "computer vision intern", "llm engineer"]
-  max_days_old: 3
+  queries: ["ai engineer intern", "machine learning intern", "generative ai intern", "llm engineer",
+            "data science intern", "nlp intern", "python ai developer fresher", "ai engineer fresher",
+            "data analyst intern"]
+  max_days_old: 7
   pages: 1
-  run_hours: [9, 14]              # IST hours to call (free-tier limits)
+  run_hours: [9, 14]
 
-jsearch:                          # Google Jobs aggregator via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
+jsearch:                          # Google Jobs via RapidAPI (covers LinkedIn/Indeed/Naukri/Glassdoor listings legally)
   base: "https://jsearch.p.rapidapi.com"
-  paths: ["/search", "/search-v2", "/job-search", "/search-jobs"]   # first non-404 is used and remembered
+  paths: ["/search", "/search-v2", "/job-search", "/search-jobs"]
   queries:
-    - {q: "data scientist intern", country: in}
-    - {q: "data analyst intern", country: in}
+    - {q: "AI engineer intern", country: in}
     - {q: "machine learning intern", country: in}
-    - {q: "AI engineer fresher", country: in}
-    - {q: "GIS analyst", country: in}
-    - {q: "computer vision intern", country: in}
-    - {q: "data analyst fresher", country: in}
+    - {q: "generative AI intern", country: in}
     - {q: "LLM engineer intern", country: in}
-    - {q: "remote machine learning intern", country: us}
-    - {q: "remote data science intern", country: us}
-    - {q: "data science graduate", country: gb}
-  date_posted: 3days
+    - {q: "RAG LLM developer fresher", country: in}
+    - {q: "AI engineer fresher", country: in}
+    - {q: "NLP intern", country: in}
+    - {q: "data science intern", country: in}
+    - {q: "python AI developer fresher", country: in}
+    - {q: "remote AI engineer intern", country: in}
+  date_posted: week
   pages: 1
-  run_hours: [9]                  # once a day: free tier is small
+  run_hours: [9, 15]
 
 remote_boards:                    # free public remote-job APIs, worldwide
-  keywords: [data, machine learning, ml, ai, llm, nlp, computer vision, gis, geospatial, analyst, python]
-
+  keywords: [machine learning, ml, ai, llm, nlp, genai, generative, rag, data scien, python, ocr, computer vision]

@@ -11,9 +11,27 @@ greenhouse:
   - druva
   - observeai
   - sigmoid
+  - cloudsek
+  - enterpret
+  - typeface
+  - zenoti
+  - slice
+  - pine
+  - glance
+  - porter
+  - truefoundry
+  - nurix
 lever:
   - cred
   - zeta
+  - hevodata
+  - mindtickle
+  - paytm
+  - meesho
+  - pocketfm
+  - neuron7
+  - gushwork
+  - fampay
 ashby:
   - sarvam
   - atlan
@@ -22,6 +40,43 @@ ashby:
   - lyzr
   - composio
   - smallest
+  - bureau
+  - spotdraft
+  - signoz
+  - airbyte
+  - scaler
+  - thoughtworks
+  - gigaml
+  - bolna
+  - rivia
+  - clueso
+
+smartrecruiters:
+  - freshworks
+  - entropik
+  - vernacularai
+  - koreai
+  - whatfix
+  - shipsy
+  - loginext
+  - lendingkart
+  - loophealth
+  - unacademy
+  - newtonschool
+  - swiggy
+  - rebelfoods
+  - instahyre
+  - ixigo
+  - cars24
+  - nobroker
+  - gramophone
+  - kovaico
+  - skill-lync
+  - lokal
+  - unschool
+
+recruitee:
+  - zeotap
 
 # Cold-email track: companies with no posting. Hunter finds a careers/hr email on
 # their website and sends a short internship enquiry. Add domains here.

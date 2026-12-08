@@ -137,6 +137,20 @@ def score(con):
             boost = min(10, filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"])
                         + s.get("company_adjust", 0))
             total = max(0, min(95, s["score"] + boost, s.get("cap", 100)))
+        comp, comp_why = filtering.competition(dict(j), s.get("company_type", ""), s.get("applicants"))
+        if s.get("middleman") and comp == "low":
+            comp = "medium"
+        con.execute("""UPDATE jobs SET kind=?, competition=?, comp_why=?, company_type=?, work_mode=?, summary=?, applicants=?
+                       WHERE id=?""",
+                    (filtering.job_kind(j["title"], j["description"]), comp, comp_why, s.get("company_type", ""),
+                     s.get("work_mode") or filtering.work_mode(j["location"], j["description"]), s.get("summary", ""),
+                     s.get("applicants"), j["id"]))
+        if s.get("reject"):  # strict: fee / scam / course / unpaid / CGPA cutoff never reach the feed
+            con.execute("UPDATE jobs SET status='rejected', note=?, score=?, reason=?, score_version=?, scored_at=? WHERE id=?",
+                        (s["reject"], total, s["reason"], scoring.SCORING_VERSION, now_ist().isoformat(), j["id"]))
+            log.info("AI rejected %s | %s: %s", j["company"], j["title"][:60], s["reject"])
+            n += 1
+            continue
         if again:  # keep the job's place in the flow; only drop it if it no longer qualifies
             status = "scored" if total < CONFIG["min_score"] else j["status"]
             log.info("rescored %s | %s: %s -> %s (%s)", j["company"], j["title"][:60], j["score"], total, s["reason"])
@@ -221,7 +235,7 @@ def write_pack_files(j, p, acc, pdf_rel):
     md = [f"# {j['company']} - {j['title']}", "",
           f"- **Score:** {j['score']}  |  **Location:** {j['location'] or '?'}  |  **Pay:** {j['pay']}  |  **Rounds:** {j['rounds']}",
           f"- **Apply link:** {j['url']}", f"- **Contact:** {j['contact_email'] or 'none found - apply via link'}",
-          f"- **Send from:** {acc['email']}", f"- **Why you fit:** {p['angle']}", f"- **Resume PDF:** `{pdf_rel}` (attached as Pragadeeswaran_Resume.pdf)", "",
+          f"- **Send from:** {acc['email']}", f"- **Why you fit:** {p['angle']}", f"- **Resume PDF:** `{pdf_rel}` (attached as <Name>_Resume.pdf)", "",
           "## Email", f"**Subject:** {p['subject']}", "", "```", p["email"], "```", "",
           "## Portal cover note", "```", p["cover_note"], "```", "", "## Interview prep"]
     for qa in p["interview"]:
@@ -342,7 +356,7 @@ def followups(con):
     for e in rows[:10]:
         acc = mailer.account(e["account"])
         body = (f"Hi,\n\nFollowing up on my note about the {e['title']} role. I'm still very interested and happy to do a "
-                f"short call or a test task if that helps.\n\nThanks,\nPragadeeswaran")
+                f"short call or a test task if that helps.\n\nThanks,\nArjun")
         try:
             mid = mailer.send(acc, e["to_addr"], "Re: " + e["subject"], body, reply_to_msgid=e["message_id"])
         except Exception as ex:

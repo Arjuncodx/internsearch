@@ -1,4 +1,4 @@
-"""Public job-board APIs: Greenhouse, Lever, Ashby. No scraping, no login."""
+"""Public job-board APIs: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee. No scraping, no login."""
 import re
 from datetime import datetime, timezone
 
@@ -87,7 +87,54 @@ def workable(slug):
     return out
 
 
-FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workable": workable}
+def smartrecruiters(slug):
+    """SmartRecruiters public postings API. Descriptions need one extra call each, so they are fetched only for
+    titles that pass the role filter (the rest keep a short description)."""
+    from ..filtering import title_ok  # local import: filtering imports common only, no cycle
+    data = _get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings", {"limit": 100})
+    if data is None:
+        return None
+    out = []
+    for j in data.get("content", []):
+        loc = j.get("location") or {}
+        where = ", ".join(x for x in (loc.get("city"), loc.get("region"), loc.get("country")) if x)
+        if loc.get("remote"):
+            where = f"{where} (Remote)" if where else "Remote"
+        company = (j.get("company") or {}).get("name") or slug
+        url = f"https://jobs.smartrecruiters.com/{(j.get('company') or {}).get('identifier') or slug}/{j.get('id')}"
+        desc = " ".join(x for x in ((j.get("experienceLevel") or {}).get("label", ""),
+                                    (j.get("typeOfEmployment") or {}).get("label", "")) if x)
+        if title_ok(j.get("name") or "")[0]:
+            try:
+                d = _get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings/{j.get('id')}") or {}
+                secs = ((d.get("jobAd") or {}).get("sections") or {})
+                desc += "\n" + "\n".join(strip_html((secs.get(k) or {}).get("text", ""))
+                                         for k in ("companyDescription", "jobDescription", "qualifications", "additionalInformation"))
+                url = d.get("postingUrl") or url
+            except Exception as e:
+                log.info("smartrecruiters detail %s/%s failed: %s", slug, j.get("id"), e)
+        out.append(_job("smartrecruiters", company, j.get("name"), where, url, desc, j.get("releasedDate")))
+    return out
+
+
+def recruitee(slug):
+    """Recruitee public offers API (<slug>.recruitee.com)."""
+    data = _get(f"https://{slug}.recruitee.com/api/offers/")
+    if data is None:
+        return None
+    out = []
+    for j in data.get("offers", []):
+        where = j.get("location") or ", ".join(x for x in (j.get("city"), j.get("country")) if x)
+        if j.get("remote"):
+            where = f"{where} (Remote)" if where else "Remote"
+        desc = (j.get("description") or "") + "\n" + (j.get("requirements") or "")
+        out.append(_job("recruitee", j.get("company_name") or slug, j.get("title"), where,
+                        j.get("careers_url") or j.get("url"), desc, j.get("published_at") or j.get("created_at")))
+    return out
+
+
+FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workable": workable,
+            "smartrecruiters": smartrecruiters, "recruitee": recruitee}
 
 
 # ---------------------------------------------------------------- find-boards
@@ -122,30 +169,39 @@ def _append_slugs(path, new):
 def find_boards(names_file, companies_file):
     """Try slug variants of each company on every board; add the ones with real jobs to companies.yaml."""
     names = [l.strip() for l in open(names_file, encoding="utf-8") if l.strip() and not l.startswith("#")]
+    from concurrent.futures import ThreadPoolExecutor
     known = {b: set(COMPANIES.get(b) or []) for b in FETCHERS}
     new = {b: [] for b in FETCHERS}
     found, missing = [], []
-    for name in names:
-        hit = None
-        for slug in _variants(name):
+
+    def probe(name):
+        variants = _variants(name)
+        for slug in variants:
+            for board in FETCHERS:
+                if slug in known[board]:
+                    return (board, slug, "already listed")
+        for slug in variants:
             for board, fn in FETCHERS.items():
-                if slug in known[board] or slug in new[board]:
-                    hit = (board, slug, "already listed")
-                    break
                 try:
                     res = fn(slug)
                 except Exception:
                     res = None
                 if res:
-                    hit = (board, slug, f"{len(res)} jobs")
-                    new[board].append(slug)
-                    break
-            if hit:
-                break
-        if hit:
-            found.append(f"{name} -> {hit[0]}/{hit[1]} ({hit[2]})")
-        else:
-            missing.append(name)
+                    return (board, slug, f"{len(res)} jobs")
+        return None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        for name, hit in zip(names, pool.map(probe, names)):
+            if not hit:
+                missing.append(name)
+                continue
+            board, slug, note = hit
+            if note != "already listed":
+                if slug in new[board]:
+                    continue
+                new[board].append(slug)
+            found.append(f"{name} -> {board}/{slug} ({note})")
+            print(found[-1], flush=True)
     _append_slugs(companies_file, new)
     print("FOUND:")
     print("\n".join(f"  {x}" for x in found) or "  none")

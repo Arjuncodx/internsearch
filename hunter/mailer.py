@@ -9,7 +9,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import make_msgid, parseaddr
 
-from .common import CONFIG, env, log, now_ist
+from .common import CONFIG, env, log, now_ist, MASTER
 
 
 class SendingLocked(Exception):
@@ -50,7 +50,7 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
     if not pw:
         raise SendingLocked(f"no app password for {acc['id']}")
     msg = EmailMessage()
-    msg["From"] = f"Pragadeeswaran S S <{acc['email']}>"
+    msg["From"] = f"{MASTER['name']} <{acc['email']}>"
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=acc["email"].split("@")[1])
@@ -61,7 +61,7 @@ def send(acc, to_addr, subject, body, attachment=None, reply_to_msgid=None):
     if attachment:
         with open(attachment, "rb") as fh:
             msg.add_attachment(fh.read(), maintype="application", subtype="pdf",
-                               filename="Pragadeeswaran_Resume.pdf")
+                               filename=f"{MASTER['name'].replace(' ', '_')}_Resume.pdf")
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
         s.login(acc["email"], pw)
         s.send_message(msg)

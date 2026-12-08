@@ -40,6 +40,12 @@ def connect():
     if "scored_at" not in cols:  # when the job was last scored (for the 2-hourly updates)
         con.execute("ALTER TABLE jobs ADD COLUMN scored_at TEXT DEFAULT ''")
         con.commit()
+    for col in ("kind", "competition", "comp_why", "company_type", "work_mode", "summary", "user_status", "user_note"):
+        if col not in cols:  # web-app labels; user_status = saved|applied|interview|offer|rejected|hidden
+            con.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT DEFAULT ''")
+    if "applicants" not in cols:
+        con.execute("ALTER TABLE jobs ADD COLUMN applicants INTEGER")
+    con.commit()
     if "packed_at" not in cols:  # when the pack was built (for "new since last update" in the 2-hourly updates)
         con.execute("ALTER TABLE jobs ADD COLUMN packed_at TEXT DEFAULT ''")
         con.commit()

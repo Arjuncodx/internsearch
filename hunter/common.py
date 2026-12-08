@@ -13,6 +13,23 @@ DATA = ROOT / "data"
 OUT = ROOT / "out"
 IST = timezone(timedelta(hours=5, minutes=30))
 
+
+def _load_dotenv(path):
+    """Local runs: read KEY=value lines from .env into the environment (real env vars win)."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        v = v.split(" #", 1)[0].strip().strip('"').strip("'")  # drop inline comments
+        if v:
+            os.environ.setdefault(k.strip(), v)
+
+
+_load_dotenv(ROOT / ".env")
+
 logging.basicConfig(level=os.environ.get("HUNTER_LOG", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("hunter")

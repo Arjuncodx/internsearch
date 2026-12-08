@@ -123,7 +123,7 @@ def _experience_problems(text):
 
 # ---------------------------------------------------------------- in-progress projects
 NAME = {p["id"]: p["title"].split(":")[0].strip() for p in MASTER["projects"]}  # geo -> GEO-CASCADIA, iw -> Insightwell
-LEAD = "geo"  # GEO-CASCADIA: finished, always the lead proof
+LEAD = MASTER["projects"][0]["id"]  # first project in master.yaml is the lead proof
 IN_PROGRESS = [p for p in MASTER["projects"] if p.get("status") == "in_progress"]
 # which kind of role may mention which in-progress project (matched on the job title)
 ROLE_WORDS = {
@@ -248,7 +248,7 @@ DESCRIPTION:
 
 Return JSON with exactly these keys:
 "angle": one line: the single strongest reason this candidate fits this job,
-"email_subject": short, specific, e.g. "<Role> application - Pragadeeswaran (Data Science, TCE)",
+"email_subject": short, specific, e.g. "<Role> application - Arjun (Data Science, TCE)",
 "email_body": the email. Rules: 70-110 words (max 110). Plain, direct Indian-English student voice, like a real person typed it.
    Start "Hi <first name if known, else 'Hiring Team'>,". Sentence 1: which role/why writing. Then ONE specific requirement from the
    job and the ONE matching proof from the candidate (with a number). The lead proof is ALWAYS {NAME[LEAD]} (finished):
@@ -259,7 +259,7 @@ Return JSON with exactly these keys:
    {_in_progress_rule(allowed)}
    {past_rule}
    Say the resume is attached. End with exactly one of these asks: "{CLOSING_ASKS[0]}" or "{CLOSING_ASKS[1]}"
-   Sign off exactly "Thanks,\\nPragadeeswaran".
+   Sign off exactly "Thanks,\\nArjun".
    Last line: "{OPT_OUT}"
    No buzzwords, no em dashes, no 'I hope this finds you well', no 'passionate', no flattery of the company.
    Never use: "extensively", "strongly", "hands-on experience", "I am applying", "would welcome", "best regards",
@@ -302,7 +302,7 @@ def make(job, kind="posting"):
             a += "  [check: may include something not in your profile]"
         interview.append({"q": qa.get("q", ""), "a": a})
 
-    return {"subject": (res.get("email_subject") or f"{job['title']} application - Pragadeeswaran")[:140],
+    return {"subject": (res.get("email_subject") or f"{job['title']} application - Arjun")[:140],
             "email": email, "cover_note": cover, "angle": res.get("angle", ""),
             "interview": interview[:5], "gaps": [g for g in res.get("gaps") or [] if isinstance(g, str)][:8],
             "problems": problems}

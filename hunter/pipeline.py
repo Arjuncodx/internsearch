@@ -43,6 +43,12 @@ def expire_old(con):
 def refilter_existing(con):
     """Run today's rule filter on open jobs, so new rules also apply to jobs found before they existed.
     Rule-rejected jobs that today's rules accept (e.g. a place name added) are reopened."""
+    # unpaid internships are allowed (only listings asking YOU to pay are blocked): bring back ones removed earlier
+    con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND note LIKE '%unpaid%'")
+    bad = bad_companies(con)  # postings blocked only because their company once had an unpaid listing
+    for r in con.execute("SELECT id, company FROM jobs WHERE status='rejected' AND note LIKE 'same company:%'").fetchall():
+        if _co(r["company"]) not in bad:
+            con.execute("UPDATE jobs SET status='new', note='' WHERE id=?", (r["id"],))
     for r in con.execute("SELECT * FROM jobs WHERE status='rejected' AND (note LIKE 'located outside%' OR "
                          "note LIKE 'remote, but%' OR note LIKE 'on-site outside%' OR note='role not in target list')").fetchall():
         j = dict(r)
@@ -70,7 +76,7 @@ def refilter_existing(con):
 
 
 # ---------------------------------------------------------------- fee-charging companies
-_FRAUD_NOTE = ("pay", "scam", "course")
+_FRAUD_NOTE = ("to pay", "fee", "scam", "course")  # not "pay": that also matches "unpaid", which is allowed
 
 
 def _co(company):
@@ -159,7 +165,8 @@ def score(con):
     else:
         first = new_jobs(SCORE_PER_RUN)
         then = old_version(SCORE_PER_RUN - len(first)) if SCORE_PER_RUN - len(first) > 0 else []
-    n = rescored = 0
+    n = rescored = fails = 0
+    last_err = ""
     for j in list(first) + list(then):
         if _past_deadline("scoring"):
             break
@@ -170,6 +177,7 @@ def score(con):
             break
         except Exception as e:
             log.warning("score failed %s: %s", j["id"], e)
+            fails, last_err = fails + 1, str(e)
             continue
         if j["track"] == "cold":  # hand-picked companies: no boosts, between min_score and 80
             total = min(80, max(s["score"], CONFIG["min_score"]))
@@ -190,7 +198,7 @@ def score(con):
         loc_ok, loc_why = filtering.onsite_ok(wm, j["location"])
         if not loc_ok and not s.get("reject"):
             s["reject"] = loc_why
-        if s.get("reject"):  # strict: fee / scam / course / unpaid / CGPA cutoff never reach the feed
+        if s.get("reject"):  # strict: fee / scam / course / CGPA cutoff never reach the feed (unpaid is fine)
             con.execute("UPDATE jobs SET status='rejected', note=?, score=?, reason=?, score_version=?, scored_at=? WHERE id=?",
                         (s["reject"], total, s["reason"], scoring.SCORING_VERSION, now_ist().isoformat(), j["id"]))
             log.info("AI rejected %s | %s: %s", j["company"], j["title"][:60], s["reject"])
@@ -212,6 +220,18 @@ def score(con):
         n += 1
     con.commit()
     log.info("scored %d (%d re-scored)", n, rescored)
+    if fails and not n:
+        _ai_problem(con, last_err)
+
+
+def _ai_problem(con, err):
+    """Shown at the top of the website: the AI step failed for every job this run."""
+    if "401" in err or "403" in err or "not valid" in err.lower():
+        msg = ("The AI key is not working, so new jobs could not be checked or applications written. "
+               "Fix: put the correct GEMINI_API_KEY in GitHub (Settings > Secrets and variables > Actions).")
+    else:
+        msg = f"The AI step failed this run ({err[:120]}). It will try again next hour."
+    event(con, "error", msg)
 
 
 # ---------------------------------------------------------------- packs

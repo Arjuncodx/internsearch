@@ -109,7 +109,8 @@ UNPAID = re.compile(r"\bunpaid\b|\bno\s+stipend\b|\bwithout\s+stipend\b|\bstipen
 
 
 def scam_check(job):
-    """(False, why) for fee-charging / course / scam / unpaid listings. Rules only; Gemini double-checks later."""
+    """(False, why) for fee-charging / course / scam listings. Rules only; Gemini double-checks later.
+    Unpaid and paid internships are both fine: only listings that ask YOU to pay are blocked."""
     title, desc = job.get("title") or "", (job.get("description") or "")[:8000]
     if COURSE_TITLE.search(title):
         return False, "course/training, not a job"
@@ -122,8 +123,6 @@ def scam_check(job):
     m = SCAM.search(desc)
     if m:
         return False, f"scam sign ('{m.group(0)[:40]}')"
-    if UNPAID.search(title) or UNPAID.search(desc):
-        return False, "unpaid"
     return True, ""
 
 

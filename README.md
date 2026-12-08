@@ -9,7 +9,7 @@ web app at http://127.0.0.1:8000.
 ## The hourly cycle
 1. **Find**: checks every source below.
 2. **Filter** (rules first, then an AI check): drops listings that ask you to pay, courses dressed up as internships,
-   scam signs, unpaid roles, CGPA cut-offs above yours, 3+ years experience, senior titles and postings older than 21 days.
+   scam signs, CGPA cut-offs above yours, 3+ years experience, senior titles and postings older than 21 days.
    A company caught charging fees is blocked completely.
    **Location**: on-site/hybrid only in South India (Tamil Nadu, Karnataka, Kerala, Telangana, Andhra Pradesh, Puducherry);
    remote from anywhere, except remote jobs limited to residents of another country.

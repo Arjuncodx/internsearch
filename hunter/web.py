@@ -277,7 +277,7 @@ def overview(day: str = ""):
             "found": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=?", (day,)),
             "relevant": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status NOT IN ('rejected','expired','new')", (day,)),
             "blocked": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status='rejected' AND (note LIKE '%pay%' "
-                         "OR note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%')", (day,)),
+                         "OR note LIKE '%scam%' OR note LIKE '%course%')", (day,)),
             "filtered": q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status='rejected'", (day,)),
             "applied": q("SELECT COUNT(*) FROM emails WHERE day=? AND kind='initial' AND preview=0", (day,)),
             "replies": q("SELECT COUNT(*) FROM replies WHERE substr(received_at,1,10)=?", (day,)),
@@ -550,7 +550,7 @@ def stats():
 @app.get("/api/blocked")
 def blocked(limit: int = 300):
     return _rows("""SELECT id, company, title, url, note, source, found_at FROM jobs WHERE status='rejected' AND (
-                    note LIKE '%pay%' OR note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%')
+                    note LIKE '%pay%' OR note LIKE '%scam%' OR note LIKE '%course%')
                     ORDER BY found_at DESC LIMIT ?""", (limit,))
 
 

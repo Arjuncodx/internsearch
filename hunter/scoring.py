@@ -78,8 +78,7 @@ Return JSON:
     if res.get("onsite_abroad") and not res.get("sponsorship"):
         cap = min(cap, 55)
         reason += " (onsite abroad, no sponsorship)"
-    if res.get("unpaid"):
-        cap = min(cap, 50)
+    if res.get("unpaid"):  # allowed: only listings that ask the candidate to pay are blocked
         reason += " (unpaid)"
     if res.get("middleman"):
         cap = min(cap, 60)
@@ -94,8 +93,6 @@ Return JSON:
         cap, reject = 0, "asks candidate to pay (AI check)"
     if res.get("suspicious"):
         reject = reject or "possible scam (AI check)"
-    if res.get("unpaid"):
-        reject = reject or "unpaid (AI check)"
     try:
         cg = float(res.get("cgpa_cutoff")) if res.get("cgpa_cutoff") not in (None, "", "null") else None
     except (TypeError, ValueError):

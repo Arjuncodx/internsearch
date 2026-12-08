@@ -218,7 +218,7 @@ def build_daily(con, mode, runs=None):
     found = q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=?", (day,))
     passed = q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status NOT IN ('rejected','expired')", (day,))
     fake = q("SELECT COUNT(*) FROM jobs WHERE substr(found_at,1,10)=? AND status='rejected' AND (note LIKE '%pay%' OR "
-             "note LIKE '%scam%' OR note LIKE '%course%' OR note LIKE '%unpaid%')", (day,))
+             "note LIKE '%scam%' OR note LIKE '%course%')", (day,))
     total_sent = q("SELECT COUNT(*) FROM emails WHERE kind='initial' AND preview=0")
     head = [f"InternSearch daily summary - {now_ist():%d %b %Y}",
             f"New listings found today: {found} | relevant after filters: {passed} | fake/paid blocked: {fake}",

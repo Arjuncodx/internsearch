@@ -174,6 +174,23 @@ def draft_states(acc, drafts):
     return out
 
 
+def sent_to(acc, items):
+    """items: [(job_id, to_addr, since_date)]. Job ids whose address got an email from you (in Sent) since that date."""
+    out = set()
+    if not items or env("HUNTER_FAKE") == "1" or not password(acc):
+        return out
+    m = _imap(acc)
+    try:
+        m.select(_folder(m, "\\Sent", "[Gmail]/Sent Mail"), readonly=True)
+        for jid, to, since in items:
+            _, ids = m.search(None, f'(SINCE "{since.strftime("%d-%b-%Y")}" TO "{to}")')
+            if ids and ids[0].split():
+                out.add(jid)
+    finally:
+        m.logout()
+    return out
+
+
 def read_commands(acc, days=10):
     """Emails you send yourself with 'InternSearch' in the subject (or replies to its report emails), and the ones
     the people in SYNC_FROM send you (the website's Sync button, pressed on their own Gmail).

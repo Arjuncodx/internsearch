@@ -8,3 +8,4 @@ truststore>=0.9
 python-multipart
 cryptography>=42
 httpx
+python-jobspy>=1.5

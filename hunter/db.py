@@ -44,7 +44,7 @@ def connect():
     if "scored_at" not in cols:
         con.execute("ALTER TABLE jobs ADD COLUMN scored_at TEXT DEFAULT ''")
     for col in ("kind", "competition", "comp_why", "company_type", "work_mode", "summary", "user_status", "user_note",
-                "packed_at", "needs_info", "sent_at", "vault_dir", "draft_id", "drafted_at"):
+                "packed_at", "needs_info", "sent_at", "vault_dir", "draft_id", "drafted_at", "duration"):
         if col not in cols:  # user_status = saved|applied|interview|offer|rejected|hidden
             con.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT DEFAULT ''")
     if "applicants" not in cols:

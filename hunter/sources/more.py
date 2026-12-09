@@ -3,8 +3,7 @@
 India / startups: Unstop (public API), Internshala (category listing pages), Y Combinator startup jobs,
                   Hacker News job posts (YC startups), any startup careers page with schema.org JobPosting markup.
 Remote:           Jobicy, We Work Remotely (RSS), Working Nomads.
-Not included on purpose: LinkedIn, Naukri, Indeed, Glassdoor and Wellfound forbid automated access. Their jobs still
-arrive through Google Jobs (JSearch) and through their job-alert emails (sources/alerts.py)."""
+LinkedIn / Indeed / Naukri / Glassdoor listings: sources/portals.py. "We are hiring" posts: sources/posts.py."""
 import html
 import json
 import re
@@ -145,6 +144,7 @@ def internshala():
             company = _txt(r'<p class="company-name">([\s\S]*?)</p>', block)
             loc = _txt(r'class="row-1-item locations">([\s\S]*?)</div>', block)
             pay = _txt(r"<span class='stipend'>([\s\S]*?)</span>", block) or _txt(r'class="ic-16-money"></i>\s*<span[^>]*>([\s\S]*?)</span>', block)
+            dur = _txt(r'class="ic-16-calendar"></i>\s*<span>([\s\S]*?)</span>', block)
             about = _txt(r'<div class="about_job">[\s\S]*?<div class="text">([\s\S]*?)</div>', block)
             skills = ", ".join(re.sub(r"<[^>]+>", "", s).strip() for s in re.findall(r"<div class='job_skill'>([\s\S]*?)</div>", block))
             posted = _txt(r'status-(?:success|info|inactive)[^>]*>[\s\S]*?<span>([\s\S]*?)</span>', block)
@@ -152,7 +152,7 @@ def internshala():
                 title = f"{title} Intern"  # Internshala lists internships by field only ("Machine Learning")
             if "work from home" in loc.lower():
                 loc = "Remote (Work from home)"
-            desc = f"{about}\nSkills: {skills}\nStipend/salary: {pay or 'not listed'}"
+            desc = f"{about}\nSkills: {skills}\nStipend/salary: {pay or 'not listed'}" + (f"\nDuration: {dur}" if dur else "")
             out.append(_job("internshala", company, title, loc, link, desc, _ago(posted)))
         time.sleep(1.5)
     return out

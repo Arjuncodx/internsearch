@@ -178,6 +178,7 @@ company_preference:              # startups + AI companies first, big IT service
 
 freshness:
   max_age_days: 21                # older postings are hidden
+  careers_max_age_days: 120       # openings still listed on a company's own careers page / job board
   boost_days: 3                   # +5 score if posted within this many days
   unknown_date: keep
 

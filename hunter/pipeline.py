@@ -31,8 +31,8 @@ def expire_old(con):
     The cold-email track is retired: any cold job still open is closed."""
     con.execute("UPDATE jobs SET status='closed' WHERE track='cold' AND status!='closed'")
     n = 0
-    for r in con.execute("SELECT id, posted_at FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
-        old, why = filtering.too_old(r["posted_at"])
+    for r in con.execute("SELECT id, posted_at, source FROM jobs WHERE status IN ('new','scored','queued','ready','manual')").fetchall():
+        old, why = filtering.too_old(r["posted_at"], r["source"])
         if old and why.startswith("older"):
             con.execute("UPDATE jobs SET status='expired', note=? WHERE id=?", (why, r["id"]))
             n += 1
@@ -51,6 +51,9 @@ def refilter_existing(con):
     for r in con.execute("SELECT id, company FROM jobs WHERE status='rejected' AND note LIKE 'same company:%'").fetchall():
         if _co(r["company"]) not in bad:
             con.execute("UPDATE jobs SET status='new', note='' WHERE id=?", (r["id"],))
+    # careers-page openings rejected as old under the short limit: still listed by the company, so look again
+    con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND source LIKE 'careers:%' "
+                "AND note LIKE 'older than%'")
     for r in con.execute("SELECT * FROM jobs WHERE status='rejected' AND (note LIKE 'located outside%' OR "
                          "note LIKE 'remote, but%' OR note LIKE 'on-site outside%' OR note='role not in target list')").fetchall():
         j = dict(r)

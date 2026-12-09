@@ -312,6 +312,14 @@ def _job(con, jid, score, status="queued", source="careers:lever", found=None):
     con.commit()
 
 
+def test_careers_openings_stay_fresh_while_listed():
+    from hunter import filtering
+    sixty_days = "2026-10-10T10:00:00+05:30"
+    assert filtering.too_old(sixty_days, "internshala")[0]          # job sites: 21-day limit
+    assert not filtering.too_old(sixty_days, "careers:keka")[0]     # still listed on the company's own board
+    assert filtering.too_old("2026-06-01T10:00:00+05:30", "careers:keka")[0]
+
+
 def test_new_matches_go_to_telegram_once():
     con = fresh_db()
     _job(con, "old1", 90, found="2026-11-01T10:00:00+05:30")

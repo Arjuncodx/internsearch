@@ -68,13 +68,17 @@ def location_boost(location):
     return bonus
 
 
-def too_old(posted_at):
-    """(True, note) if the posting is older than freshness.max_age_days. Unknown dates follow freshness.unknown_date."""
+def too_old(posted_at, source=""):
+    """(True, note) if the posting is older than freshness.max_age_days. Unknown dates follow freshness.unknown_date.
+    Openings read from a company's own careers page / job board are still open while they are listed there, so
+    they get the longer freshness.careers_max_age_days."""
     fc = CONFIG.get("freshness") or {}
     age = age_days(posted_at)
     if age is None:
         return (fc.get("unknown_date") == "reject"), "posting date unknown"
     n = fc.get("max_age_days", 7)
+    if (source or "").startswith("careers:"):
+        n = fc.get("careers_max_age_days", 120)
     return age > n, f"older than {n} days"
 
 
@@ -262,7 +266,7 @@ def onsite_ok(work_mode_, location):
 
 
 def check(job):
-    old, why = too_old(job.get("posted_at"))
+    old, why = too_old(job.get("posted_at"), job.get("source"))
     if old:
         return False, why
     ok, why = location_ok(job.get("location"), job.get("description"))

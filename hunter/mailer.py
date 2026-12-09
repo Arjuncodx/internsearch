@@ -175,7 +175,8 @@ def draft_states(acc, drafts):
 
 
 def read_commands(acc, days=10):
-    """Emails you send yourself with 'InternSearch' in the subject (or replies to its report emails).
+    """Emails you send yourself with 'InternSearch' in the subject (or replies to its report emails), and the ones
+    the people in SYNC_FROM send you (the website's Sync button, pressed on their own Gmail).
     Returns [(key, text)] with the quoted part of replies removed."""
     if env("HUNTER_FAKE") == "1" or not password(acc):
         return []
@@ -184,8 +185,13 @@ def read_commands(acc, days=10):
     try:
         m.select(_folder(m, "\\All", "[Gmail]/All Mail"), readonly=True)
         since = (now_ist().date().fromordinal(now_ist().date().toordinal() - days)).strftime("%d-%b-%Y")
-        _, ids = m.search(None, f'(SINCE "{since}" FROM "{acc["email"]}" SUBJECT "InternSearch")')
-        for num in ids[0].split()[-100:]:
+        # from you, plus anyone listed in SYNC_FROM (a GitHub secret, comma-separated: people who help you apply)
+        senders = [acc["email"]] + [x.strip() for x in re.split(r"[,;\s]+", env("SYNC_FROM") or "") if "@" in x]
+        found = set()
+        for sender in dict.fromkeys(s.lower() for s in senders):
+            _, ids = m.search(None, f'(SINCE "{since}" FROM "{sender}" SUBJECT "InternSearch")')
+            found.update(ids[0].split())
+        for num in sorted(found, key=int)[-100:]:
             _, data = m.fetch(num, "(BODY.PEEK[])")
             msg = email.message_from_bytes(data[0][1])
             if "InternSearch <" in msg.get("From", ""):

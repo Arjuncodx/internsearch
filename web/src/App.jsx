@@ -139,6 +139,29 @@ function useProfile() {
     addFile: async (f) => { await files.put(f); setDocs(await files.all()); },
     delFile: async (id) => { await files.del(id); setDocs(await files.all()); },
     forget: (key) => askExt({ type: "forget", key }, "state").then((s) => s && setLearned(s.learned || {})),
+    // one file with everything on this page, to give to someone who applies with you (or to move to a new PC)
+    exportAll: async () => {
+      const have = new Set(qa.map((x) => x.q.toLowerCase()));
+      const fromExt = Object.entries(learned).filter(([k]) => !have.has(k.toLowerCase())).map(([q, a]) => ({ q, a: String(a) }));
+      const data = { app: "internsearch-profile", version: 1, at: new Date().toISOString(),
+        profile: edits, custom: [...qa, ...fromExt], files: await files.all() };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `internsearch-profile-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
+    importAll: async (file) => {
+      const data = JSON.parse(await file.text());
+      if (data.app !== "internsearch-profile") throw new Error("not an InternSearch profile file");
+      setEdits(data.profile || {}); LS.set("is_profile", data.profile || {});
+      setCustom(data.custom || []); LS.set("is_custom", data.custom || []);
+      for (const f of await files.all()) await files.del(f.id);
+      for (const f of data.files || []) await files.put(f);
+      setDocs(await files.all());
+      return (data.files || []).length;
+    },
   };
 }
 
@@ -465,6 +488,8 @@ function Profile({ P, toast }) {
         <span className={`chip py-1 ${P.ext ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}><Puzzle className="h-3.5 w-3.5" /> {P.ext ? "Extension connected" : "Extension not installed"}</span>
       </div>
 
+      <ShareProfile P={P} toast={toast} />
+
       {/* documents */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card p-5">
@@ -538,6 +563,43 @@ function Profile({ P, toast }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ShareProfile({ P, toast }) {
+  const [open, setOpen] = useState(false);
+  const load = async (file) => {
+    if (!file) return;
+    if (!confirm("Replace the profile, documents and answers on this device with the ones in this file?")) return;
+    try {
+      const n = await P.importAll(file);
+      toast(`Profile loaded${n ? ` with ${n} document${n > 1 ? "s" : ""}` : ""}. Autofill uses it from now on.`);
+    } catch {
+      toast("That file isn't an InternSearch profile.");
+    }
+  };
+  return (
+    <div className="card p-5">
+      <button className="flex w-full items-center gap-2 text-left font-semibold" onClick={() => setOpen(!open)}>
+        <User className="h-5 w-5 text-brand-600" /> <span className="flex-1">Use this profile on another computer</span>
+        <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="mt-3 space-y-3 text-sm text-slate-600">
+          <p>This page is saved only in this browser. To fill forms from someone else's computer too:</p>
+          <ol className="ml-5 list-decimal space-y-1">
+            <li>Here, press <b>Save profile to a file</b>.</li>
+            <li>Send that file to them directly (WhatsApp, or email to them only). It has personal details: never post it anywhere.</li>
+            <li>On their computer, open this website, go to Profile &amp; documents and press <b>Load profile from a file</b>.</li>
+          </ol>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button className="btn-primary" onClick={() => P.exportAll().then(() => toast("Saved. Check your Downloads folder."))}><Download className="h-4 w-4" /> Save profile to a file</button>
+            <label className="btn-ghost cursor-pointer"><Upload className="h-4 w-4" /> Load profile from a file<input type="file" accept="application/json,.json" hidden onChange={(e) => { load(e.target.files[0]); e.target.value = ""; }} /></label>
+          </div>
+          <p className="text-xs text-slate-400">Loading replaces what is on this page. Do it again whenever the profile changes.</p>
+        </div>
+      )}
     </div>
   );
 }

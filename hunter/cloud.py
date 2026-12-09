@@ -208,8 +208,12 @@ def build_site(dist):
         data = _site_urls(TestClient(web.app))
     finally:
         os.environ["WEB_PASSWORD"] = pw
-    data["_meta"] = {"generated_at": now_ist().isoformat(), "repo": env("GITHUB_REPOSITORY") or "",
-                     "every_minutes": 60, "report_to": web.CONFIG.get("report", {}).get("email_to", "")}
+    from . import sync
+    data["_meta"] = {"generated_at": now_ist().isoformat(), "repo": sync.repo(),
+                     "every_minutes": 60, "report_to": web.CONFIG.get("report", {}).get("email_to", ""),
+                     # shared marks (see sync.py): inside the encrypted file, so only password holders get them
+                     "sync": {"repo": sync.repo(), "issue": sync.issue(), "key": sync.key(pw).hex(),
+                              "token": env("SYNC_TOKEN") or ""}}
     blob = encrypt(gzip.compress(json.dumps(data, default=str).encode()), pw)
     Path(dist).mkdir(parents=True, exist_ok=True)
     (Path(dist) / "data.enc").write_bytes(blob)

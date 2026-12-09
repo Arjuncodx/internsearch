@@ -524,6 +524,61 @@ def apply_commands(con):
     return n
 
 
+def _mark(con, jid, what, answers=None, who="website"):
+    """One mark from the website / an email command: applied, skipped, or answers {question number (1-based): text}."""
+    row = con.execute("SELECT user_status, status, needs_info FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not row:
+        return False
+    if what == "applied":
+        if row["user_status"] == "applied":
+            return False
+        con.execute("UPDATE jobs SET user_status='applied' WHERE id=?", (jid,))
+        event(con, "applied", f"You applied ({who}): {_name(con, jid)}", jid)
+    elif what == "skipped":
+        if row["user_status"] == "hidden":
+            return False
+        con.execute("UPDATE jobs SET status='closed', note='skipped by you', user_status='hidden' WHERE id=?", (jid,))
+        event(con, "approval", f"Skipped by you ({who}): {_name(con, jid)}", jid)
+    elif what == "answered":
+        qs = json.loads(row["needs_info"] or "[]")
+        done = []
+        for i, v in (answers or {}).items():
+            i = int(i) - 1
+            if 0 <= i < len(qs) and str(v).strip():
+                pack.save_answer(str(qs[i]).strip()[:80], str(v).strip()[:1000])
+                done.append(qs[i])
+        if not done:
+            return False
+        con.execute("UPDATE jobs SET status='queued', needs_info='[]', note='answered by you' WHERE id=? AND status='needs_info'", (jid,))
+        event(con, "needs_info", f"You answered ({who}) for {_name(con, jid)}: {', '.join(done)}", jid)
+    else:
+        return False
+    return True
+
+
+def apply_shared(con):
+    """Applied / Not interested / answers saved on the website by anyone (shared through the sync issue)."""
+    from . import sync
+    try:
+        recs = sync.records(sync.comments(), sync.key())
+    except Exception as e:
+        log.warning("reading website marks failed: %s", e)
+        return 0
+    n = 0
+    for r in recs:
+        tag = f"sync:{r['_cid']}:{r.get('id') or r.get('code')}:{r['what']}"
+        if meta_get(con, tag):
+            continue
+        jid = r.get("id") if r.get("id") and con.execute("SELECT 1 FROM jobs WHERE id=?", (r["id"],)).fetchone()             else _by_code(con, r.get("code") or "")
+        if jid and _mark(con, jid, r["what"], r.get("answers")):
+            n += 1
+        meta_set(con, tag, now_ist().isoformat())
+    con.commit()
+    if n:
+        log.info("website marks applied: %d", n)
+    return n
+
+
 _STOP = {"the", "and", "for", "pvt", "ltd", "private", "limited", "inc", "llp", "llc", "technologies", "technology",
          "solutions", "services", "india", "intern", "internship", "job", "role", "fresher", "with", "your", "you",
          "application", "applied", "thank", "thanks", "team", "hiring", "careers", "jobs", "from", "this", "that",
@@ -830,6 +885,7 @@ def run_cycle(con, force_report=False, sources=None):
     hold_unapproved(con)
     cloud = drafts_mode()
     if cloud:  # what you did since the last run: sent/deleted drafts, answers and commands you emailed
+        apply_shared(con)
         apply_commands(con)
         sync_drafts(con)
     new = discover(con, sources)

@@ -4,13 +4,13 @@ import {
   ExternalLink, EyeOff, FileText, GraduationCap, Info, Lock, Mail, MapPin, MessageSquare, Plus, Puzzle,
   RefreshCw, Search, Send, Sparkles, Trash2, Upload, Wallet, X, Zap,
 } from "lucide-react";
-import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, toB64 } from "./store.js";
+import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, shared, toB64 } from "./store.js";
 import JobBoard from "./JobBoard.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
-// in the browser with your password. It can't change the hourly search itself: sending happens in Gmail, and
-// "I applied" / "not interested" / answers reach the hourly search as one short email to yourself ("Sync").
+// in the browser with your password. Sending happens in Gmail; "I applied" / "not interested" / answers are shared
+// at once with everyone using the website (store.js `shared`) and the hourly search picks them up from there.
 export const STATIC = import.meta.env.VITE_STATIC === "1";
 export const DATA = { pages: null };
 const meta = () => (DATA.pages || {})._meta || {};
@@ -32,8 +32,6 @@ const api = STATIC ? {
   get: (u) => fetch(u).then(j),
   post: (u, body) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }).then(j),
 };
-const mailto = (body) =>
-  `mailto:${meta().report_to || ""}?subject=${encodeURIComponent("InternSearch update")}&body=${encodeURIComponent(body)}`;
 
 // ================================================================ helpers
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" }) : "");
@@ -201,9 +199,8 @@ function useActions(toast, reload, P) {
       const filled = r.needs_info.map((q, i) => [q, i, (answers[i] || "").trim()]).filter(([, , v]) => v);
       if (!filled.length) return toast("Type an answer first.");
       if (STATIC) {
-        marks.set(r.id, "answered", r.code);
-        location.href = mailto(filled.map(([, i, v]) => `${r.code}-${i + 1}: ${v}`).join("\n"));
-        toast("An email to yourself opened with your answer. Press Send: within an hour the application is rewritten.");
+        marks.set(r.id, "answered", r.code, { answers: Object.fromEntries(filled.map(([, i, v]) => [i + 1, v])) });
+        toast("Saved for everyone. Within the hour the application is rewritten with your answer.");
         return reload();
       }
       return api.post(`/api/jobs/${r.id}/answer`, { answers: Object.fromEntries(filled.map(([q, , v]) => [q, v])) })
@@ -271,7 +268,7 @@ function JobRow({ r, act, opened }) {
 }
 
 // ================================================================ Home
-function Home({ jobs, ov, P, act, go, opened, pending, syncNow }) {
+function Home({ jobs, ov, P, act, go, opened, pending }) {
   if (!jobs) return <Loading />;
   const open = jobs.filter((r) => stage(r, opened[r.id]) !== "applied");
   const interns = open.filter((r) => r.kind === "internship");
@@ -326,7 +323,7 @@ function Home({ jobs, ov, P, act, go, opened, pending, syncNow }) {
         </div>
       )}
 
-      {pending > 0 && <SyncBar n={pending} onSync={syncNow} />}
+      {pending > 0 && <SyncBar n={pending} />}
 
       {waiting.length > 0 && (
         <section>
@@ -349,12 +346,16 @@ function Home({ jobs, ov, P, act, go, opened, pending, syncNow }) {
   );
 }
 
-function SyncBar({ n, onSync }) {
+function SyncBar({ n }) {
+  const on = shared.canWrite();
   return (
-    <div className="card flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/60 p-4">
-      <Info className="h-5 w-5 shrink-0 text-brand-600" />
-      <div className="min-w-0 flex-1 text-sm text-slate-700"><b>{n} change{n > 1 ? "s" : ""}</b> (applied / not interested) are saved on this device. Send them to the hourly search so it stops suggesting those jobs and your Gmail report stays right.</div>
-      <button className="btn-primary !py-1.5" onClick={onSync}><Mail className="h-4 w-4" /> Sync (1 email to yourself)</button>
+    <div className="card flex flex-wrap items-center gap-3 border-amber-200 bg-amber-50/60 p-4">
+      <Info className="h-5 w-5 shrink-0 text-amber-600" />
+      <div className="min-w-0 flex-1 text-sm text-slate-700">
+        <b>{n} change{n > 1 ? "s" : ""}</b> (applied / not interested / answers) {on
+          ? "saved on this device, being shared with everyone…"
+          : "saved on this device only: sharing with everyone isn't switched on yet. They are shared automatically once it is."}
+      </div>
     </div>
   );
 }
@@ -405,7 +406,7 @@ function JobList({ jobs, kinds, title, sub, act, opened }) {
 }
 
 // ================================================================ Applied
-function Applied({ apps, jobs, act, pending, syncNow }) {
+function Applied({ apps, jobs, act, pending }) {
   if (!apps || !jobs) return <Loading />;
   const reply = (k) => (!k ? ["Waiting for reply", "text-slate-500"] : k === "bounce" ? ["Email bounced", "text-rose-600"]
     : k === "rejection" ? ["Not selected", "text-slate-600"] : ["They replied: " + k, "font-semibold text-emerald-700"]);
@@ -415,7 +416,7 @@ function Applied({ apps, jobs, act, pending, syncNow }) {
   return (
     <div className="fade">
       <PageHead title="Applied" sub="Everything you've applied to. Company replies in your Gmail are checked every hour and shown here." />
-      {pending > 0 && <div className="mb-4"><SyncBar n={pending} onSync={syncNow} /></div>}
+      {pending > 0 && <div className="mb-4"><SyncBar n={pending} /></div>}
       {rows.length ? (
         <div className="card divide-y divide-slate-100 overflow-hidden">
           {rows.map((r) => {
@@ -819,22 +820,35 @@ export default function App() {
   const opened = useMemo(() => marks.openedAll(), [tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobs = useMemo(() => rawJobs && rawJobs
     .filter((r) => m[r.id]?.what !== "skipped" && r.user_status !== "hidden")
-    .map((r) => ({ ...(queues[r.id] || {}), ...r, ...(m[r.id]?.what === "applied" ? { user_status: "applied", marked_at: new Date(m[r.id].at).toISOString() } : {}) }))
+    .map((r) => ({ ...(queues[r.id] || {}), ...r,
+      ...(m[r.id]?.answered && r.status === "needs_info" ? { status: "queued", needs_info: [] } : {}),
+      ...(m[r.id]?.what === "applied" ? { user_status: "applied", marked_at: new Date(m[r.id].at).toISOString() } : {}) }))
     .sort((a, b) => (a.est - b.est) || (b.score || 0) - (a.score || 0)), [rawJobs, queues, m]);
-  // marks the hourly search already knows about (e.g. it found your confirmation email) need no Sync
-  const serverApplied = useMemo(() => new Set((rawJobs || []).filter((r) => r.user_status === "applied").map((r) => r.id)), [rawJobs]);
-  const pending = STATIC ? Object.entries(m).filter(([id, x]) => !x.synced && x.what !== "answered"
-    && !(x.what === "applied" && serverApplied.has(id))).length : 0;
-  const syncNow = () => {
-    const all = marks.all();
-    const lines = Object.values(all).filter((x) => !x.synced && x.what !== "answered").map((x) => `${x.what === "applied" ? "APPLIED" : "SKIP"} ${x.code}`);
-    if (!lines.length) return;
-    location.href = mailto(lines.join("\n"));
-    for (const v of Object.values(all)) v.synced = true;
-    LS.set("is_marks", all);
-    toast("An email to yourself opened. Press Send there; the hourly search reads it.");
-    reload();
-  };
+  // changes not yet saved online (no internet, or sharing not switched on)
+  const pending = STATIC ? Object.values(m).filter((x) => !x.synced).length : 0;
+  // everyone's marks (you, your helpers): fetched every 20 seconds and when you come back to the tab
+  useEffect(() => {
+    if (!STATIC || !rawJobs || !shared.on()) return;
+    let stop = false;
+    const codeToId = Object.fromEntries(rawJobs.map((r) => [r.id.slice(0, 6).toUpperCase(), r.id]));
+    const tickSync = async () => {
+      try {
+        let pushed = false;
+        for (const [id, x] of marks.unsynced())  // retry what didn't get online before
+          if (await shared.push({ id, code: x.code, what: x.what, at: x.at })) {
+            const n = marks.all();
+            if (n[id] && n[id].at === x.at) { n[id].synced = true; LS.set("is_marks", n); pushed = true; }
+          }
+        const recs = await shared.pull();
+        if (stop) return;
+        if ((recs && marks.merge(recs, codeToId)) || pushed) reload();
+      } catch { /* offline: try again next time */ }
+    };
+    tickSync();
+    const t = setInterval(tickSync, shared.canWrite() ? 20000 : 120000);  // without the key GitHub allows 60 reads an hour
+    addEventListener("focus", tickSync);
+    return () => { stop = true; clearInterval(t); removeEventListener("focus", tickSync); };
+  }, [rawJobs]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = { ...useActions(toast, reload, P), open: setJob, find: (id) => (jobs || []).find((x) => x.id === id) };
 
   // Applications the Autofill extension saw you submit ("application submitted" on their page): marked applied
@@ -911,12 +925,12 @@ export default function App() {
         <main className="min-h-[70vh] px-4 py-6 md:px-6">
           {page === "browse" && <JobBoard jobs={jobs} openJob={setJob} onRun={STATIC ? null : run} running={running} />}
           <div className="mx-auto max-w-4xl md:px-2">
-            {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} syncNow={syncNow} />}
+            {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} />}
             {page === "internships" && <JobList jobs={jobs} kinds={["internship"]} act={act} opened={opened} title="Internships"
               sub="Matched to your resume, best first. Fake, paid-to-join, old and far-away ones are already removed." />}
             {page === "jobs" && <JobList jobs={jobs} kinds={["fresher", "job"]} act={act} opened={opened} title="Fresher jobs"
               sub="Entry-level jobs that fit your resume. Internships come first on the Internships page." />}
-            {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} syncNow={syncNow} />}
+            {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} />}
             {page === "profile" && <Profile P={P} toast={toast} />}
             {page === "autofill" && <Autofill P={P} />}
           </div>

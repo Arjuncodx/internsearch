@@ -35,21 +35,111 @@ export const toB64 = (file) => new Promise((res, rej) => {
 });
 export const b64Url = (f) => `data:${f.type || "application/pdf"};base64,${f.b64}`;
 
-// ---------------------------------------------------------------- what you did (applied / not interested / opened)
-// On the GitHub website these are kept here, and sent to the hourly search in one email when you press "Sync".
+// ---------------------------------------------------------------- what you did (applied / not interested / answered)
+// Saved here at once, and on the GitHub website also shared (see `shared` below) so every browser shows the same.
+const RANK = { answered: 0, applied: 1, skipped: 1 };
 export const marks = {
   all: () => LS.get("is_marks", {}),
-  set: (id, what, code) => {
+  set: (id, what, code, extra = {}) => {
     const m = marks.all();
-    m[id] = { what, code, at: Date.now(), synced: false };
+    if (m[id] && RANK[m[id].what] > RANK[what]) {  // an answer never undoes "applied" / "not interested"
+      m[id] = { ...m[id], answered: true };
+    } else m[id] = { ...(m[id] || {}), what, code, at: Date.now(), synced: false, ...(what === "answered" ? { answered: true } : {}) };
     LS.set("is_marks", m);
+    if (shared.on()) shared.push({ id, code, what, at: m[id].at, ...extra }).then((ok) => {
+      if (!ok) return;
+      const n = marks.all();
+      if (n[id] && n[id].at <= m[id].at) { n[id].synced = true; LS.set("is_marks", n); }
+    });
   },
+  // marks from the shared log (everyone's), newest wins; codeToId maps the 6-letter codes of plain records
+  merge: (recs, codeToId) => {
+    const m = marks.all();
+    let changed = false;
+    for (const r of recs) {
+      const id = r.id || codeToId[r.code];
+      if (!id) continue;
+      const cur = m[id];
+      if (r.what === "answered") {
+        if (!cur?.answered) { m[id] = cur ? { ...cur, answered: true } : { what: "answered", code: r.code, at: r.at, synced: true, answered: true }; changed = true; }
+        continue;
+      }
+      if (cur && RANK[cur.what] >= RANK[r.what] && (cur.at || 0) >= (r.at || 0)) { if (!cur.synced && cur.what === r.what && cur.at === r.at) { cur.synced = true; changed = true; } continue; }
+      if (cur && cur.what === r.what) { if (!cur.synced) { cur.synced = true; changed = true; } continue; }
+      m[id] = { ...(cur || {}), what: r.what, code: r.code, at: r.at || Date.now(), synced: true };
+      changed = true;
+    }
+    if (changed) LS.set("is_marks", m);
+    return changed;
+  },
+  unsynced: () => Object.entries(marks.all()).filter(([, x]) => !x.synced),
   opened: (id) => {
     const m = LS.get("is_opened", {});
     m[id] = Date.now();
     LS.set("is_opened", m);
   },
   openedAll: () => LS.get("is_opened", {}),
+};
+
+// ---------------------------------------------------------------- shared marks (GitHub issue, encrypted)
+// Each mark is one comment on a locked issue of the repo, encrypted with a key that only comes inside data.enc
+// (so only people with the website password can read or write them). Same idea as hunter/sync.py.
+let S = null;
+const b64e = (u8) => { let s = ""; for (const x of u8) s += String.fromCharCode(x); return btoa(s); };
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const shared = {
+  init: async (cfg) => {
+    if (!cfg?.repo || !cfg?.issue || !cfg?.key) return;
+    const raw = Uint8Array.from(cfg.key.match(/../g).map((h) => parseInt(h, 16)));
+    S = { ...cfg, ck: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]), cache: LS.get(`is_shared_${cfg.issue}`, { since: "", recs: [], ids: [] }) };
+  },
+  on: () => !!S,
+  canWrite: () => !!S?.token,
+  gh: (path, opt = {}) => fetch(`https://api.github.com/repos/${S.repo}/issues/${S.issue}${path}`, {
+    ...opt, cache: "no-store",
+    headers: { Accept: "application/vnd.github+json", ...(S.token ? { Authorization: `Bearer ${S.token}` } : {}), ...(opt.body ? { "Content-Type": "application/json" } : {}) },
+  }),
+  open: async (body) => {
+    const m = /^IS1 ([A-Za-z0-9+/=]+)\.([A-Za-z0-9+/=]+)\s*$/.exec(body || "");
+    if (m) {
+      try { return [JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(m[1]) }, S.ck, b64d(m[2]))))]; } catch { return []; }
+    }
+    return [];
+  },
+  // everything shared so far (cached here; only new comments are downloaded)
+  pull: async () => {
+    if (!S) return null;
+    const c = S.cache, seen = new Set(c.ids);
+    let since = c.since, newest = c.since;
+    for (let page = 1; page <= 50; page++) {
+      const r = await shared.gh(`/comments?per_page=100&page=${page}${since ? `&since=${encodeURIComponent(since)}` : ""}`);
+      if (!r.ok) throw new Error(`GitHub ${r.status}`);
+      const batch = await r.json();
+      for (const x of batch) {
+        if (x.updated_at > newest) newest = x.updated_at;
+        if (seen.has(x.id)) continue;
+        seen.add(x.id);
+        let recs = await shared.open(x.body);
+        if (!recs.length && ["OWNER", "COLLABORATOR", "MEMBER"].includes(x.author_association))
+          recs = (x.body || "").split(/\r?\n/).map((l) => /^\s*(APPLIED|SKIP)\s+([A-Fa-f0-9]{6})\b/i.exec(l)).filter(Boolean)
+            .map((m) => ({ what: m[1].toUpperCase() === "APPLIED" ? "applied" : "skipped", code: m[2].toUpperCase(), at: Date.parse(x.created_at) }));
+        c.recs.push(...recs);
+      }
+      if (batch.length < 100) break;
+    }
+    c.since = newest; c.ids = [...seen];
+    LS.set(`is_shared_${S.issue}`, c);
+    return c.recs;
+  },
+  push: async (rec) => {
+    if (!S?.token) return false;
+    try {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, S.ck, new TextEncoder().encode(JSON.stringify(rec))));
+      const r = await shared.gh("/comments", { method: "POST", body: JSON.stringify({ body: `IS1 ${b64e(iv)}.${b64e(ct)}` }) });
+      return r.ok;
+    } catch { return false; }
+  },
 };
 
 // ---------------------------------------------------------------- the extension

@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App, { DATA, STATIC } from "./App.jsx";
+import { shared } from "./store.js";
 
 // ---------------------------------------------------------------- GitHub Pages build: unlock data.enc in the browser
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -71,7 +72,7 @@ function Unlock({ onOpen }) {
 
 function Root() {
   const [ready, setReady] = useState(!STATIC);
-  if (!ready) return <Unlock onOpen={(d) => { DATA.pages = d; setReady(true); }} />;
+  if (!ready) return <Unlock onOpen={(d) => { DATA.pages = d; shared.init(d?._meta?.sync).catch(() => {}).finally(() => setReady(true)); }} />;
   return <App />;
 }
 

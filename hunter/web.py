@@ -333,9 +333,18 @@ def setup():
 # ---------------------------------------------------------------- jobs
 @app.get("/api/jobs")
 def jobs(min_score: int = 0, include_hidden: bool = False):
-    rows = _rows(f"SELECT {COLS} FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}) AND COALESCE(score,0) >= ? "
-                 f"ORDER BY score DESC, found_at DESC", (*OPEN, min_score))
-    rows = [_job_out(r) for r in rows]
+    """Every open job, best first. Jobs the AI hasn't ranked yet ('new') come with a keyword estimate (est=true)."""
+    rows = _rows(f"SELECT {COLS}, description FROM jobs WHERE status IN ({','.join('?' * len(OPEN))}, 'new') "
+                 f"ORDER BY found_at DESC", OPEN)
+    from .scoring import quick_score
+    for r in rows:
+        r["kind"] = r.get("kind") or filtering.job_kind(r["title"], r["description"])
+        r["est"] = r["status"] == "new" or r["score"] is None
+        if r["est"]:
+            r["score"] = quick_score(r)
+        r.pop("description", None)
+    rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score]
+    rows.sort(key=lambda r: (r["est"], -(r["score"] or 0)))
     if not include_hidden:
         rows = [r for r in rows if r["user_status"] != "hidden"]
     return rows
@@ -663,6 +672,84 @@ def profile():
             "report_to": (CONFIG.get("report") or {}).get("email_to"), "send_from": CONFIG["accounts"][0]["email"],
             "caps": {k: CONFIG["accounts"][0].get(k) for k in ("daily_cap", "warmup_cap", "per_run_cap")},
             "send_window": CONFIG["send_window_hours"], "mode": mailer.sending_mode(), "provider": llm.provider()}
+
+
+def _autofill_profile():
+    """Everything application forms usually ask, taken from profile/master.yaml (your resume) and your saved answers.
+    The website lets you change any of it; the autofill extension fills forms with it."""
+    m = MASTER
+    name = m.get("name", "")
+    first, _, last = name.partition(" ")
+    loc = [x.strip() for x in (m.get("location") or "").split(",")]
+    phone = m.get("phone", "")
+    digits = "".join(c for c in phone if c.isdigit())
+    edu = (m.get("education") or [{}])[0]
+    ac = m.get("academics") or {}
+    years = [y.strip() for y in str(edu.get("years", "")).split("-")]
+    url = lambda v: v if not v or v.startswith("http") else "https://" + v
+    deg = edu.get("degree", "")
+    lead = (m.get("projects") or [{}])[0]
+    exp = (m.get("experience") or [{}])[0]
+    skills = [i for v in m.get("skills", {}).values() for i in v["items"]]
+    why = (f"I am a {deg} student at {edu.get('school', '').split(',')[0]} (graduating {ac.get('graduation_year', '')}). "
+           f"I built {lead.get('title', '').split(':')[0]}" + (f" ({lead.get('note')})" if lead.get("note") else "") +
+           f", using {lead.get('stack', '')}. During my {exp.get('role', '')} internship at {exp.get('company', '')} "
+           f"I built an OCR system and an LLM-powered RAG search engine that the team used daily. "
+           f"I can start quickly and I learn fast.")
+    p = {
+        "full_name": name, "first_name": m.get("first_name") or first, "last_name": last, "email": m.get("email", ""),
+        "phone": phone, "phone_local": digits[-10:], "phone_code": "+" + digits[:-10] if len(digits) > 10 else "+91",
+        "city": loc[0] if loc else "", "state": loc[1] if len(loc) > 1 else "", "country": loc[-1] if len(loc) > 2 else "India",
+        "pincode": "", "address": "", "dob": "", "gender": "",
+        "linkedin": url(m.get("linkedin", "")), "github": url(m.get("github", "")),
+        "portfolio": url(m.get("portfolio_link", "")) or url(m.get("github", "")),
+        "college": edu.get("school", ""), "degree": deg, "major": "Data Science" if "Data Science" in deg else "",
+        "start_year": years[0] if years and years[0] else "", "grad_year": str(ac.get("graduation_year", "")),
+        "cgpa": str(ac.get("cgpa", "")), "hsc_percent": str(ac.get("hsc_percent", "")),
+        "sslc_percent": str(ac.get("sslc_percent", "")),
+        "experience_years": "0", "current_company": "", "current_title": "Student",
+        "skills": ", ".join(skills), "languages": "English, Tamil",
+        "headline": m.get("headline", ""), "why_hire": why,
+        "expected_stipend": "", "expected_ctc": "", "notice_period": "Immediate", "available_from": "Immediately",
+        "duration": "", "relocate": "Yes", "work_auth": "Yes", "sponsorship": "No", "hear_about": "Job board",
+    }
+    from_resume = [k for k, v in p.items() if v]
+    keymap = {"stipend": "expected_stipend", "salary": "expected_ctc", "ctc": "expected_ctc", "start date": "available_from",
+              "notice": "notice_period", "duration": "duration", "relocat": "relocate", "portfolio": "portfolio"}
+    custom = []
+    for q, a in pack.answers().items():  # answers you gave the hourly search
+        k = next((v for w, v in keymap.items() if w in q.lower()), None)
+        if k and not p.get(k):
+            p[k] = str(a)
+        else:
+            custom.append({"q": q, "a": str(a)})
+    return p, from_resume, custom
+
+
+@app.get("/api/autofill")
+def autofill():
+    import base64
+    p, from_resume, custom = _autofill_profile()
+    jobs_ = []
+    for r in _rows(f"SELECT id, company, title, url FROM jobs WHERE status IN ({','.join('?' * len(OPEN))})", OPEN):
+        pk = _pack(r["id"])
+        if pk and pk.get("cover_note"):
+            jobs_.append({"id": r["id"], "company": _pretty(r["company"]), "title": r["title"], "url": r["url"],
+                          "cover": pk["cover_note"]})
+    resume = None
+    if RESUME.exists():
+        resume = {"name": f"{MASTER['name'].replace(' ', '_')}_Resume.pdf",
+                  "b64": base64.b64encode(RESUME.read_bytes()).decode(), "modified": datetime.fromtimestamp(
+                      RESUME.stat().st_mtime).isoformat(timespec="minutes")}
+    return {"profile": p, "from_resume": from_resume, "custom": custom, "resume": resume, "jobs": jobs_}
+
+
+@app.get("/api/extension.zip")
+def extension_zip():
+    from fastapi.responses import Response
+    from .cloud import extension_zip as z
+    return Response(z(), media_type="application/zip",
+                    headers={"Content-Disposition": "attachment; filename=internsearch-autofill.zip"})
 
 
 @app.get("/api/resume")

@@ -123,7 +123,13 @@ def _txt(pattern, block):
 
 def internshala():
     cfg = CONFIG["india_sites"]
-    pages = [f"https://internshala.com/internships/{p}/" for p in cfg.get("internshala_pages") or []]
+    cats = cfg.get("internshala_pages") or []
+    base = "https://internshala.com/internships/"
+    pages = [f"{base}{p}/" for p in cats]
+    pages += [f"{base}{p}/page-{n}/" for p in cats for n in range(2, int(cfg.get("internshala_depth", 1)) + 1)]
+    if cfg.get("internshala_wfh"):  # remote internships have their own listing pages
+        pages += [f"{base}work-from-home-{p.removesuffix('-internship')}-internships/" for p in cats]
+    pages += [f"{base}{p}-in-{c}/" for p in cfg.get("internshala_city_pages") or [] for c in cfg.get("internshala_cities") or []]
     pages += [f"https://internshala.com/jobs/{p}/" for p in cfg.get("internshala_job_pages") or []]
     out, seen = [], set()
     for url in pages:

@@ -163,10 +163,21 @@ def view(port=8001):
 
 
 # ---------------------------------------------------------------- static website data
+def extension_zip():
+    """The Autofill browser extension (extension/ folder) as a zip, for 'Load unpacked' after unzipping."""
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted((ROOT / "extension").iterdir()):
+            if f.is_file():
+                z.write(f, f"internsearch-autofill/{f.name}")
+    return buf.getvalue()
+
+
 def _site_urls(client):
     urls = ["/api/overview", "/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info",
             "/api/queue/manual", "/api/answers", "/api/sources", "/api/stats", "/api/blocked?limit=60", "/api/profile",
-            "/api/documents", "/api/search/status"]
+            "/api/documents", "/api/search/status", "/api/autofill"]
     out = {}
     for u in urls:
         r = client.get(u)
@@ -202,4 +213,5 @@ def build_site(dist):
     blob = encrypt(gzip.compress(json.dumps(data, default=str).encode()), pw)
     Path(dist).mkdir(parents=True, exist_ok=True)
     (Path(dist) / "data.enc").write_bytes(blob)
+    (Path(dist) / "internsearch-autofill.zip").write_bytes(extension_zip())  # no personal data inside
     log.info("website data: %d pages, %.1f MB encrypted", len(data), len(blob) / 1e6)

@@ -248,11 +248,21 @@ india_sites:
     - software-development-internship
     - computer-vision-internship
     - natural-language-processing-nlp-internship
+    - web-development-internship
+    - data-analytics-internship
+  internshala_depth: 2            # also read page 2 of every category above
+  internshala_wfh: true           # + the work-from-home (remote) page of every category
+  internshala_city_pages: [machine-learning-internship, data-science-internship, artificial-intelligence-ai-internship,
+                           python-django-internship, software-development-internship]
+  internshala_cities: [chennai, bangalore, hyderabad, madurai, coimbatore, kochi]   # <category>-in-<city> pages
   internshala_job_pages:          # fresher jobs (internshala.com/jobs/<page>/)
     - machine-learning-jobs
     - data-science-jobs
     - python-django-jobs
   yc_pages: [software-engineer, science]   # ycombinator.com/jobs/role/<page> (YC startups)
+
+prefer:
+  internship_boost: 6             # internships rank above jobs (added to the match score)
 
 # Startup careers pages (any site). Job postings marked up for Google (schema.org JobPosting) are read
 # from these pages. Add a startup:  - https://example.com/careers

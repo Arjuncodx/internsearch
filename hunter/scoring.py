@@ -31,21 +31,7 @@ def profile_text():
     return "\n".join(lines)
 
 
-def score(job):
-    prompt = f"""TASK: SCORE
-You screen jobs for a candidate. Candidate is a student seeking an internship or fresher/entry role.
-CANDIDATE:
-{profile_text()}
-
-JOB
-COMPANY: {job['company']}
-TITLE: {job['title']}
-LOCATION: {job['location']}
-DESCRIPTION:
-{job['description'][:6000]}
-
-Return JSON:
-{{"score": 0-100 (how well the candidate fits AND has a real chance; internships/fresher roles that match skills = high; roles needing 3+ years or a skill the candidate clearly lacks = low),
+FIELDS = """{{"score": 0-100 (how well the candidate fits AND has a real chance; internships/fresher roles that match skills = high; roles needing 3+ years or a skill the candidate clearly lacks = low),
  "reason": "one short line",
  "level_ok": true if open to students/freshers/0-2 years,
  "pay": "stipend or salary ONLY if the description states it (e.g. 'Rs 20,000/month' or '6-8 LPA'), else 'not listed'",
@@ -64,7 +50,59 @@ Return JSON:
  "applicants": number of applicants if the text states it, else null,
  "work_mode": "remote" | "hybrid" | "onsite",
  "summary": "2 short lines: what you'd actually do + the main tech, plain English"}}"""
+
+HEAD = """You screen jobs for a candidate. Candidate is a student seeking an internship (first choice) or fresher/entry role.
+CANDIDATE:
+{profile}
+"""
+
+
+def score(job):
+    prompt = f"""TASK: SCORE
+{HEAD.format(profile=profile_text())}
+JOB
+COMPANY: {job['company']}
+TITLE: {job['title']}
+LOCATION: {job['location']}
+DESCRIPTION:
+{job['description'][:6000]}
+
+Return JSON:
+{FIELDS.format()}"""
+    return _post(job, ask_json(prompt, 0.1))
+
+
+def score_batch(jobs):
+    """Several jobs in ONE AI call (about 3x fewer tokens per job than one call each). Returns {job id: result};
+    jobs missing from the answer are left out (the caller scores them one by one)."""
+    if len(jobs) == 1:
+        return {jobs[0]["id"]: score(jobs[0])}
+    blocks = "\n\n".join(f"JOB {i}\nCOMPANY: {j['company']}\nTITLE: {j['title']}\nLOCATION: {j['location']}\n"
+                         f"DESCRIPTION:\n{(j['description'] or '')[:1800]}" for i, j in enumerate(jobs, 1))
+    prompt = f"""TASK: SCORE
+{HEAD.format(profile=profile_text())}
+Score each of the {len(jobs)} jobs below on its own.
+
+{blocks}
+
+Return JSON: {{"results": [one object per job, in order, each with "job": its number and these keys:
+{FIELDS.format()}]}}"""
     res = ask_json(prompt, 0.1)
+    items = res.get("results", [res] if "job" in res else []) if isinstance(res, dict) else res
+    out = {}
+    for k, item in enumerate(items or [], 1):
+        if not isinstance(item, dict):
+            continue
+        try:
+            i = int(item.get("job") or k)
+        except (TypeError, ValueError):
+            i = k
+        if 1 <= i <= len(jobs) and jobs[i - 1]["id"] not in out:
+            out[jobs[i - 1]["id"]] = _post(jobs[i - 1], item)
+    return out
+
+
+def _post(job, res):
     s = max(0, min(100, int(res.get("score") or 0)))
     reason = (res.get("reason") or "")[:200]
     ctype = str(res.get("company_type") or "other").strip().lower()
@@ -114,3 +152,32 @@ Return JSON:
             "work_mode": str(res.get("work_mode") or "").lower(),
             "summary": (res.get("summary") or "")[:400],
             "middleman": bool(res.get("middleman"))}
+
+
+# ---------------------------------------------------------------- instant estimate (no AI)
+# Every job that passes the filters gets this right away, so it shows on the website before the AI has ranked it.
+# The AI score replaces it later. Internships rank above jobs.
+_CORE = {"genai": 9, "generative ai": 9, "gen ai": 9, "llm": 9, "large language": 9, "rag": 9, "retrieval": 6,
+         "langchain": 8, "nlp": 8, "natural language": 8, "prompt": 5, "chatbot": 6, "machine learning": 8,
+         "deep learning": 6, "ai/ml": 8, "ai ml": 8, "artificial intelligence": 7, " ai ": 5, "data scien": 7,
+         "ocr": 8, "computer vision": 5, "vector": 6, "embedding": 6, "pinecone": 6, "hugging face": 6,
+         "python": 6, "fastapi": 6, "streamlit": 5, "react": 3, "rest api": 3, "aws": 3, "data analy": 4,
+         "automation": 3, "gis": 4, "geospatial": 4, "analytics": 3, "backend": 2, "full stack": 2}
+_WEAK = ("java ", "spring", ".net", "php", "salesforce", "sap ", "android", "ios ", "flutter", "golang", "angular",
+         "embedded c", "plc", "autocad", "solidworks", "mechanical", "civil")
+
+
+def quick_score(job):
+    """0-100 keyword estimate of fit (title counts double)."""
+    from .filtering import job_kind, location_boost
+    title = f" {(job.get('title') or '').lower()} "
+    text = f" {title} {(job.get('description') or '')[:4000].lower()} "
+    pts = sum(w * (2 if k in title else 1) for k, w in _CORE.items() if k in text)
+    pts -= sum(4 for k in _WEAK if k in title)
+    kind = job.get("kind") or job_kind(job.get("title"), job.get("description"))
+    est = 38 + min(pts, 40) + (8 if kind == "internship" else 3 if kind == "fresher" else 0)
+    try:
+        est += min(5, location_boost(job.get("location")))
+    except Exception:
+        pass
+    return max(20, min(85, est))

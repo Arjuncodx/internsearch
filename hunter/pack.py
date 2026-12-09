@@ -147,6 +147,7 @@ Return JSON with exactly these keys:
    Paragraph 3: resume is attached, and one short ask (a call or the next step). No sign-off (it is added automatically).
    No buzzwords, no em dashes, no flattery, no "I hope this finds you well", no "passionate", no markdown, no brackets,
    no placeholders. It must read like a person typed it.
+   Never use these words or phrases (the text is rejected if it has any): {", ".join(repr(b) for b in BANNED if b.isascii() and len(b) > 2)}.
 "cover_note": 60-100 words for a portal's 'why should we hire you' box, same rules,
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names),

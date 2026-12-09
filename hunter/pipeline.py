@@ -11,7 +11,9 @@ from .db import event, meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
 from .sources import adzuna, alerts, boards, more, remote
 
-SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "40"))
+SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "120"))  # AI-ranked per run, BATCH jobs per call
+BATCH = int(env("HUNTER_SCORE_BATCH", "6"))
+INTERN_BOOST = int((CONFIG.get("prefer") or {}).get("internship_boost", 6))  # internships first
 PACKS_PER_RUN = int(env("HUNTER_MAX_PACKS", "10"))
 RUN_DEADLINE = time.time() + 25 * 60  # score() and build_packs() start no new job after this
 
@@ -151,8 +153,11 @@ def discover(con, sources=None):
 def score(con):
     """Score 'new' jobs, then re-score older-version scores (highest first), all within HUNTER_MAX_SCORE.
     HUNTER_RESCORE_FIRST=1 puts the re-scores first."""
-    def new_jobs(limit):
-        return con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT ?", (limit,)).fetchall()
+    def new_jobs(limit):  # internships and the best keyword matches get the AI first
+        rows = con.execute("SELECT * FROM jobs WHERE status='new' ORDER BY found_at DESC LIMIT 2000").fetchall()
+        rows = sorted(rows, key=lambda r: (filtering.job_kind(r["title"], r["description"]) != "internship",
+                                           -scoring.quick_score(dict(r))))
+        return rows[:limit]
 
     def old_version(limit):
         return con.execute("""SELECT * FROM jobs WHERE status IN ('scored','queued','ready','manual')
@@ -167,23 +172,41 @@ def score(con):
         then = old_version(SCORE_PER_RUN - len(first)) if SCORE_PER_RUN - len(first) > 0 else []
     n = rescored = fails = 0
     last_err = ""
-    for j in list(first) + list(then):
-        if _past_deadline("scoring"):
+    todo = list(first) + list(then)
+    results, stop = {}, False
+    for k in range(0, len(todo), BATCH):  # several jobs per AI call
+        if stop or _past_deadline("scoring"):
             break
-        again = j["status"] != "new"
+        chunk = [dict(r) for r in todo[k:k + BATCH]]
         try:
-            s = scoring.score(dict(j))
+            results.update(scoring.score_batch(chunk))
         except LLMBudgetExceeded:
             break
         except Exception as e:
-            log.warning("score failed %s: %s", j["id"], e)
-            fails, last_err = fails + 1, str(e)
+            log.warning("batch score failed (%s), scoring one by one", e)
+        for j in chunk:  # anything the batch answer missed
+            if j["id"] in results:
+                continue
+            try:
+                results[j["id"]] = scoring.score(j)
+            except LLMBudgetExceeded:
+                stop = True
+                break
+            except Exception as e:
+                log.warning("score failed %s: %s", j["id"], e)
+                fails, last_err = fails + 1, str(e)
+    for j in todo:
+        if j["id"] not in results:
             continue
+        s = results[j["id"]]
+        again = j["status"] != "new"
         if j["track"] == "cold":  # hand-picked companies: no boosts, between min_score and 80
             total = min(80, max(s["score"], CONFIG["min_score"]))
         else:  # location + freshness + company type together add at most +10; final score at most 95
             boost = min(10, filtering.location_boost(j["location"]) + filtering.freshness_boost(j["posted_at"])
                         + s.get("company_adjust", 0))
+            if filtering.job_kind(j["title"], j["description"]) == "internship":
+                boost += INTERN_BOOST
             total = max(0, min(95, s["score"] + boost, s.get("cap", 100)))
         comp, comp_why = filtering.competition(dict(j), s.get("company_type", ""), s.get("applicants"))
         if s.get("middleman") and comp == "low":
@@ -326,6 +349,7 @@ def build_packs(con):
         log.info("packs paused")
         return
     rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC").fetchall()
+    rows = sorted(rows, key=lambda r: filtering.job_kind(r["title"], r["description"]) != "internship")  # internships first
     tried = 0
     for row in rows:
         if tried >= PACKS_PER_RUN or _past_deadline("pack building"):

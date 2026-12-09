@@ -47,8 +47,21 @@ accounts for it. Their jobs still arrive two legal ways: Google Jobs (JSearch) a
 each site (for example "Machine Learning Intern, Bengaluru / Chennai / Remote") sent to arjun192005@gmail.com, and InternSearch
 reads them every hour.
 
-**Not automated: filling application forms on company portals.** Those forms sit behind logins and CAPTCHAs. Those jobs go to
-"Apply yourself" with the cover note ready to paste.
+## Autofill (applying on company websites and Internshala)
+`extension/` is a small Chrome/Edge extension (install once: website > **Autofill** > Download, then `chrome://extensions` >
+Developer mode > **Load unpacked** > choose the unzipped folder, or `D:\internsearch\extension` directly).
+- Press **Apply** on a job in the website: the job page opens in a new tab and the application form **fills itself** with your
+  profile and resume (Greenhouse, Lever, Ashby, Workday, Internshala, Google Forms, company sites, forms inside iframes).
+  Green = filled, yellow = needs you. What you type into yellow fields is remembered for next time.
+- On any other form: the ⚡ **Autofill this form** button (bottom right) or the extension icon.
+- **It never presses Submit.** You check and submit; then press **I applied** on the website.
+- Your details come from `profile/master.yaml` (your resume) and the website's **Profile & documents** page, where you can
+  change anything and add documents (resume, certificates, marksheets). They're kept in your browser and the extension only.
+- Ideas taken from open-source autofill extensions (Mira, Autofill-Jobs, job_app_filler): label/aria/name matching,
+  React-safe value setting, DataTransfer resume upload, fuzzy dropdown matching, learned answers.
+
+Ranking: every job that passes the filters shows at once with a keyword **estimate** (~%); the AI then checks 6 jobs per call
+(up to 120 per run), internships first, and internships get +6 so they rank above jobs.
 
 ## Setup (once)
 1. Copy `.env.example` to `.env` and fill in:
@@ -82,9 +95,9 @@ Setup once:
 Don't run `start.bat` at the same time, or both copies would prepare the same applications.
 
 ## Web app
-**Today** (daily summary, activity log, any past day) · **Jobs** (ranked) · **Applications** (everything sent, with replies) ·
-**Approvals** · **Needs info** · **Apply yourself** · **Documents** (resume, certificates, saved answers, one folder per
-application with the exact email, the job post and the resume sent) · **Sources & rules**.
+**Home** (what to do next, best internships) · **Internships** · **Fresher jobs** (one main button per job: Apply · autofill /
+Send email in Gmail / Answer question / I applied) · **Applied** (with replies) · **Profile & documents** (every common form
+field, resume, other documents, your own Q&A) · **Autofill** (install guide).
 
 ## Privacy
 This GitHub repository is **public**. `.env`, `data/`, `out/`, `vault/` (documents + application folders), `profile/resumes/`
@@ -101,5 +114,7 @@ python -m hunter discover   # find + filter only (no AI, no sending)
 python -m hunter find-boards  # detect career boards for the startups in startups.txt
 python tests/fake_run.py    # offline test (fake AI, nothing sent, temp folder)
 python tests/demo_server.py # web app with demo data at http://127.0.0.1:8765
+python tests/real_server.py # web app over a copy of your data (HUNTER_HOME) at http://127.0.0.1:8000, no hourly runs
+tests/autofill_form.html    # sample application form to try the autofill script on
 ```
 Settings (roles, locations, caps, scores, report address) are in `config.yaml`.

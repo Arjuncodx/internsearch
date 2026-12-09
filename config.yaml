@@ -196,7 +196,11 @@ locations:
                       mysore, mysuru, mangalore, mangaluru, manipal, hubli, hubballi, belgaum, belagavi, davangere, kerala,
                       kochi, cochin, ernakulam, trivandrum, thiruvananthapuram, kozhikode, calicut, thrissur, kollam,
                       technopark, infopark, kakkanad, telangana, hyderabad, secunderabad, warangal, andhra pradesh,
-                      visakhapatnam, vizag, vijayawada, guntur, tirupati, amaravati, puducherry, pondicherry]
+                      visakhapatnam, vizag, vijayawada, guntur, tirupati, amaravati, puducherry, pondicherry,
+                      mangalagiri, nellore, kakinada, rajahmundry, kurnool, anantapur, karimnagar, nizamabad,
+                      nagercoil, thoothukudi, tuticorin, dindigul, karur, namakkal, kumbakonam, karaikal, kottayam,
+                      kannur, palakkad, alappuzha, malappuram, udupi, shivamogga, shimoga, tumakuru, tumkur,
+                      kalaburagi, gulbarga, ballari, bellary]
   india_words: [india, bengaluru, bangalore, chennai, madurai, coimbatore, hyderabad, pune, mumbai,
                 delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
                 bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun,
@@ -210,7 +214,9 @@ locations:
                 prayagraj, agra, meerut, patna, ranchi, guwahati, shillong, siliguri, durgapur, cuttack, jamshedpur,
                 udaipur, jodhpur, ludhiana, amritsar, jalandhar, srinagar, jammu, shimla, panaji, kozhikode, calicut,
                 thrissur, kollam, manipal, hubli, belgaum, belagavi, davangere, gulbarga, mehsana, anand, bharuch]
-  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore]
+  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore,
+                     erode, tiruppur, thanjavur, kanchipuram, chengalpattu, sriperumbudur, nagercoil, thoothukudi,
+                     tuticorin, dindigul, karur, namakkal, kumbakonam]
   remote_words: [remote, work from home, wfh, anywhere, distributed, worldwide, global]
   foreign_words: [united states, " usa", " us)", "(us", "u.s.", us timezone, americas, canada, europe, " eu", " uk", united kingdom,
                   london, germany, berlin, france, paris, spain, netherlands, switzerland, austria, poland, ireland, emea,

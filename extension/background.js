@@ -20,8 +20,25 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     chrome.tabs.sendMessage(tabId, { type: "fill", manual: true });
   } else if (m.type === "frame-report" && tabId != null) {
     chrome.tabs.sendMessage(tabId, { ...m, type: "frame-report" }, { frameId: 0 }).catch(() => {});
+  } else if (m.type === "applied") {
+    logApplied(m.item, sender.tab).then((item) => {
+      if (item && tabId != null) chrome.tabs.sendMessage(tabId, { type: "applied-note", item }, { frameId: 0 }).catch(() => {});
+    });
   }
 });
+
+// Applications you submitted (the page said "application submitted"): kept until each InternSearch website you
+// open (GitHub site, PC app) has marked them applied.
+async function logApplied(it, tab) {
+  const { appliedLog = [] } = await chrome.storage.local.get("appliedLog");
+  const url = (tab && tab.url) || it.frameUrl || "";
+  const key = (it.job && it.job.id) || url.split(/[?#]/)[0];
+  if (appliedLog.some((x) => x.key === key && Date.now() - x.at < 12 * 3600e3)) return null;  // same job, same day
+  const item = { key, job: it.job, url, title: (tab && tab.title) || "", text: it.text, at: it.at || Date.now(), acked: {} };
+  const keep = appliedLog.filter((x) => Date.now() - x.at < 14 * 86400e3).slice(-99);
+  await chrome.storage.local.set({ appliedLog: [...keep, item] });
+  return item;
+}
 
 chrome.tabs.onCreated.addListener(async (tab) => {
   const { expect } = await chrome.storage.session.get("expect");

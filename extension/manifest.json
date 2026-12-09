@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "InternSearch Autofill",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fills job and internship application forms with your InternSearch profile and resume. You check and press Submit yourself.",
   "permissions": ["storage", "unlimitedStorage", "activeTab"],
   "background": { "service_worker": "background.js" },

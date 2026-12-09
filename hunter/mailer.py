@@ -212,6 +212,60 @@ def read_commands(acc, days=10):
     return out
 
 
+# "your application was received" emails from job sites and company hiring systems (Internshala, Greenhouse, Lever,
+# Workday, Naukri...). Only a first filter: the AI decides whether it really is a confirmation and for which job.
+CONFIRM_RE = re.compile(
+    r"application (has been |was |is )?(successfully )?(submitted|received|sent|complete)|successfully applied|"
+    r"applied successfully|you('ve| have) (successfully )?applied|thank(s| you) for (applying|your application|your interest in)|"
+    r"(we|we've|we have) received your application|application (confirmation|acknowledg)|your application (for|to) ", re.I)
+
+
+def fetch_confirmations(acc, days=3):
+    """Inbox emails of the last `days` days that look like an application confirmation, from any sender.
+    Returns [{"from", "subject", "snippet", "key"}]."""
+    if env("HUNTER_FAKE") == "1" or not password(acc):
+        return []
+    out = []
+    m = _imap(acc)
+    try:
+        m.select("INBOX", readonly=True)
+        since = (now_ist().date().fromordinal(now_ist().date().toordinal() - days)).strftime("%d-%b-%Y")
+        _, ids = m.search(None, f'(SINCE "{since}")')
+        for num in ids[0].split()[-300:]:
+            _, data = m.fetch(num, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID DATE)])")
+            head = email.message_from_bytes(data[0][1])
+            subj = str(make_header(decode_header(head.get("Subject", ""))))
+            frm = parseaddr(head.get("From", ""))[1].lower()
+            if frm == acc["email"].lower() or "InternSearch" in subj:
+                continue  # your own mails, Sync mails and the reports
+            _, data = m.fetch(num, "(BODY.PEEK[])")
+            msg = email.message_from_bytes(data[0][1])
+            body, html = "", ""
+            for part in msg.walk():
+                if part.get_filename():
+                    continue
+                t = part.get_content_type()
+                if t in ("text/plain", "text/html"):
+                    txt = part.get_payload(decode=True).decode(part.get_content_charset() or "utf-8", "ignore")
+                    if t == "text/plain" and not body:
+                        body = txt
+                    elif t == "text/html" and not html:
+                        html = txt
+            if not body and html:  # many job sites send HTML only
+                body = re.sub(r"\s+", " ", re.sub(r"<(script|style)[^>]*>.*?</\1>|<[^>]+>", " ", html, flags=re.S | re.I))
+            body = re.sub(r"[ \t]+", " ", body)
+            if not CONFIRM_RE.search(subj) and not CONFIRM_RE.search(body[:2500]):
+                continue
+            out.append({"from": frm, "subject": subj, "snippet": body[:2500],
+                        "key": msg.get("Message-ID") or f"{frm}|{subj}|{msg.get('Date')}"})
+    finally:
+        try:
+            m.logout()
+        except Exception:
+            pass
+    return out
+
+
 def fetch_replies(acc, known_addrs, known_domains=frozenset(), days=4):
     """Yield (from_addr, subject, snippet, date, key) for mails from people we emailed, plus bounces."""
     pw = password(acc)

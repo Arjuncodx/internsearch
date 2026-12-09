@@ -524,6 +524,79 @@ def apply_commands(con):
     return n
 
 
+_STOP = {"the", "and", "for", "pvt", "ltd", "private", "limited", "inc", "llp", "llc", "technologies", "technology",
+         "solutions", "services", "india", "intern", "internship", "job", "role", "fresher", "with", "your", "you",
+         "application", "applied", "thank", "thanks", "team", "hiring", "careers", "jobs", "from", "this", "that",
+         "com", "www", "http", "https", "net", "org", "mail", "noreply", "reply", "new", "apply", "now"}
+
+
+def _tok(text):
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
+def detect_applied(con, limit=15):
+    """You (or a helper) applied on a company's site and it emailed a confirmation: find those emails in Gmail and
+    mark the job applied, so nobody has to press "I applied". The AI checks each email is really a confirmation
+    (not a job alert or newsletter) and picks which of your jobs it is about."""
+    open_jobs = [dict(r) for r in con.execute(
+        "SELECT id, company, title, url, domain FROM jobs WHERE coalesce(user_status,'') NOT IN ('applied','hidden','interview') "
+        "AND status NOT IN ('sent','replied') AND found_at >= date('now','-90 day')")]
+    if not open_jobs:
+        return 0
+    n = asked = 0
+    for acc in _usable_accounts()[:1] or CONFIG["accounts"][:1]:
+        try:
+            msgs = mailer.fetch_confirmations(acc)
+        except Exception as e:
+            log.warning("reading confirmation emails failed: %s", e)
+            return 0
+        for m in msgs:
+            if meta_get(con, "confirm:" + m["key"]) or asked >= limit:
+                continue
+            text = f"{m['from']} {m['subject']} {m['snippet'][:1500]}"
+            words = _tok(text)
+            dom = m["from"].split("@")[-1]
+            # shortlist: jobs whose company name (or website) shows up in the email
+            cands = sorted(((len(_tok(j["company"]) & words) * 3 + len(_tok(j["title"]) & words)
+                             + (5 if j.get("domain") and j["domain"] in dom else 0), j) for j in open_jobs),
+                           key=lambda x: -x[0])
+            cands = [j for s, j in cands if s >= 3][:12]
+            if not cands:
+                meta_set(con, "confirm:" + m["key"], "no job")
+                continue
+            asked += 1
+            listing = "\n".join(f"{i + 1}. {j['company']} | {j['title']}" for i, j in enumerate(cands))
+            try:
+                res = ask_json(f"""TASK: APPLIED
+Is this email a confirmation that the candidate SUBMITTED an application (e.g. "your application has been
+submitted / received", "thank you for applying")? Job alerts, recommendations, newsletters, "apply now" invitations,
+interview invites and rejections are NOT confirmations. If it is one, which job below is it for? Match company and role;
+if none fits, use 0.
+Return JSON {{"confirmation": true|false, "job": <number from the list or 0>, "why": "a few words"}}
+FROM: {m['from']}
+SUBJECT: {m['subject']}
+BODY: {m['snippet'][:1800]}
+JOBS:
+{listing}""", 0.0)
+            except (LLMBudgetExceeded, LLMBusy) as e:
+                log.info("applied-check paused: %s", e)
+                return n
+            k = res.get("job") if isinstance(res.get("job"), int) else 0
+            if res.get("confirmation") and 1 <= k <= len(cands):
+                j = cands[k - 1]
+                con.execute("UPDATE jobs SET user_status='applied' WHERE id=?", (j["id"],))
+                event(con, "applied", f"Applied (found the confirmation email from {m['from']}): {j['company']} - {j['title']}", j["id"])
+                open_jobs = [x for x in open_jobs if x["id"] != j["id"]]
+                n += 1
+                meta_set(con, "confirm:" + m["key"], j["id"])
+            else:
+                meta_set(con, "confirm:" + m["key"], "not a confirmation" if not res.get("confirmation") else "no job")
+            con.commit()
+    if n:
+        log.info("marked %d job(s) applied from confirmation emails", n)
+    return n
+
+
 def _by_code(con, c):
     r = con.execute("SELECT id FROM jobs WHERE upper(substr(id,1,6))=? ORDER BY found_at DESC LIMIT 1", (c.upper(),)).fetchone()
     return r["id"] if r else None
@@ -771,6 +844,10 @@ def run_cycle(con, force_report=False, sources=None):
         check_replies(con)
     except Exception as e:
         log.warning("reply check failed: %s", e)
+    try:  # applications you submitted on company sites: their confirmation emails mark them applied
+        detect_applied(con)
+    except Exception as e:
+        log.warning("applied check failed: %s", e)
     text = daily_report(con, force=force_report)
     mins = (now_ist() - started).total_seconds() / 60
     event(con, "run", f"Run finished in {mins:.0f} min: {new} new jobs passed the filter"

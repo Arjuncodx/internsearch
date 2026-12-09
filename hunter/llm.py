@@ -265,6 +265,9 @@ def _fake(prompt):
         return {"kind": "positive", "summary": "fake reply summary", "rounds": "not mentioned"}
     if "TASK: ALERT" in prompt:
         return {"jobs": []}
+    if "TASK: APPLIED" in prompt:
+        mail = prompt.split("SUBJECT:", 1)[-1].split("JOBS:", 1)[0].lower()
+        return {"confirmation": "submitted" in mail, "job": 1, "why": "fake"}
     return {}
 
 

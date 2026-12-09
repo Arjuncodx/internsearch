@@ -396,6 +396,8 @@
     } finally {
       busy = false;
     }
+    console.info("[InternSearch]", "v" + chrome.runtime.getManifest().version, "filled", res.filled, "need you", res.todo,
+      "fields seen:", fields().map((f) => `${f.tagName.toLowerCase()}${f.isContentEditable ? "[editable]" : ""} ${classify(f, labelOf(f))} | ${(labelOf(f)[0] || "").slice(0, 40)}`));
     if (!onlyNew || res.filled || res.todo) report(res, onlyNew);
     return res;
   }
@@ -458,7 +460,7 @@
     root.dataset.mode = "panel";
     const cover = (JOB && JOB.cover) || "";
     root.innerHTML = `<div class="card">
-      <div class="h"><span>⚡ InternSearch filled this form</span><button class="x" title="Close">×</button></div>
+      <div class="h"><span>⚡ InternSearch filled this form <span class="muted" style="font-weight:400">v${chrome.runtime.getManifest().version}</span></span><button class="x" title="Close">×</button></div>
       ${JOB ? `<div class="muted" style="margin-bottom:6px">${esc(JOB.title || "")} · ${esc(JOB.company || "")}</div>` : ""}
       <div class="row"><span class="dot" style="background:#16a34a"></span><b>${totals.filled}</b>&nbsp;fields filled (green)</div>
       <div class="row"><span class="dot" style="background:#f59e0b"></span><b>${totals.todo}</b>&nbsp;need you (yellow)</div>
@@ -473,6 +475,61 @@
     if (c) c.onclick = () => { navigator.clipboard.writeText(cover); c.textContent = "Copied ✓"; };
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ------------------------------------------------------------ noticing that you submitted (no "I applied" click needed)
+  // You press the site's own Submit / Apply; when the page then says "application submitted", "thank you for applying"...
+  // the job is recorded as applied and the InternSearch website marks it the next time it is open.
+  const SUCCESS = /application (has been |was |is )?(successfully )?(submitted|received|sent|complete)|successfully applied|applied successfully|you('ve| have) (successfully |already )?applied|thank(s| you) for (applying|your application|submitting)|we('ve| have) received your application|application submitted/gi;
+  const SUBMIT_BTN = /^\s*(submit|apply|apply now|submit application|send application|apply for this (job|position|role)|finish|complete( application)?|confirm( and submit)?|send)\s*[›»→>]?\s*$/i;
+  const ARMED = "__internsearch_submit";
+  let reported = false, watching = false;
+  const successCount = () => (((document.body && document.body.innerText) || "").match(SUCCESS) || []).length;
+  const isApplication = () => !!JOB || ATS.test(location.href) || !!document.querySelector("[data-is-mark]") || looksLikeForm();
+  function arm() {
+    if (reported) return;
+    const base = successCount();
+    try { sessionStorage.setItem(ARMED, JSON.stringify({ at: Date.now() })); } catch { /* storage blocked */ }
+    watch(base);
+  }
+  function watch(base) {  // up to 2 minutes after Submit, on this page (forms that answer in place)
+    if (watching) return;
+    watching = true;
+    const until = Date.now() + 120e3;
+    const tick = () => {
+      if (reported) return;
+      const n = successCount();
+      if (n > base) {
+        const text = (((document.body && document.body.innerText) || "").match(SUCCESS) || [""]).pop();
+        return submitted(text);
+      }
+      if (Date.now() < until) setTimeout(tick, 1500); else watching = false;
+    };
+    setTimeout(tick, 800);
+  }
+  function submitted(text) {
+    reported = true;
+    try { sessionStorage.removeItem(ARMED); } catch { /* storage blocked */ }
+    chrome.runtime.sendMessage({ type: "applied", item: {
+      job: JOB ? { id: JOB.id, title: JOB.title, company: JOB.company, url: JOB.url } : null,
+      frameUrl: location.href, text: String(text || "").slice(0, 120), at: Date.now() } });
+  }
+  function showApplied(item) {
+    if (!TOP) return;
+    const root = ui().getElementById("root");
+    root.dataset.mode = "panel";
+    const what = item.job ? `${esc(item.job.title || "")} · ${esc(item.job.company || "")}` : esc(item.title || "this job");
+    root.innerHTML = `<div class="card"><div class="h"><span>✅ Application submitted</span><button class="x" title="Close">×</button></div>
+      <div class="muted" style="margin-bottom:6px">${what}</div>
+      <div>InternSearch marks it <b>Applied</b> on the website by itself. No need to press "I applied".</div></div>`;
+    root.querySelector(".x").onclick = () => { root.dataset.mode = ""; root.innerHTML = ""; };
+  }
+  document.addEventListener("submit", () => { if (isApplication()) arm(); }, true);
+  document.addEventListener("click", (e) => {
+    const b = e.target && e.target.closest && e.target.closest("button,input[type=submit],input[type=button],a,[role=button]");
+    if (!b) return;
+    const label = (b.innerText || b.value || b.getAttribute("aria-label") || "").trim();
+    if (label.length < 40 && SUBMIT_BTN.test(label) && isApplication()) arm();
+  }, true);
 
   // ------------------------------------------------------------ start
   const looksLikeForm = () => {
@@ -489,6 +546,7 @@
   chrome.runtime.onMessage.addListener((m) => {
     if (m.type === "fill") { totals.frames = {}; fill(); }
     if (m.type === "frame-report" && TOP) addTotals(m.frame, m.res, m.add);
+    if (m.type === "applied-note") showApplied(m.item);
   });
 
   (async () => {
@@ -500,6 +558,10 @@
       const here = urlKey(location.href);
       JOB = (S.jobs || []).find((j) => j.url && urlKey(j.url) === here) || null;
     }
+    try {  // the Submit on the previous page led here: does this page say it worked?
+      const a = JSON.parse(sessionStorage.getItem(ARMED) || "null");
+      if (a && Date.now() - a.at < 180e3) watch(0);
+    } catch { /* storage blocked */ }
     const auto = JOB && (sameSite(location.href, JOB.url || "") || ATS.test(location.href));
     let started = false, pilled = false;
     const check = () => {

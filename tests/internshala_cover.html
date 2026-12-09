@@ -9,6 +9,7 @@
   window.chrome = {
     storage: { local: { get: (_, cb) => cb({ profile: { email: "test@example.com", first_name: "Test", why_hire: "I build data products with Python and SQL." }, custom: [], jobs: [] }), set: () => {} } },
     runtime: {
+      getManifest: () => ({ version: "test" }),
       sendMessage: (m, cb) => { if (m.type === "whoami") cb && cb({}); if (m.type === "fill-all") listeners.forEach((l) => l({ type: "fill" })); },
       onMessage: { addListener: (f) => listeners.push(f) },
     },

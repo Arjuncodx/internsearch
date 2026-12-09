@@ -757,6 +757,26 @@ function Fold({ title, children }) {
 }
 
 // ================================================================ shell
+// which job an application the extension saw belongs to: the job it was opened for, else the same page, else the
+// company and role named in the page title
+const pageKey = (u) => { try { const x = new URL(u); return (x.hostname.replace(/^www\./, "") + x.pathname).replace(/\/$/, "").toLowerCase(); } catch { return ""; } };
+const toks = (s) => new Set(((s || "").toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter((w) => !/^(the|and|for|pvt|ltd|private|limited|job|jobs|intern|internship|fresher|india|apply|com|www)$/.test(w)));
+function matchApplied(it, jobs) {
+  if (it.job?.id) { const r = jobs.find((x) => x.id === it.job.id); if (r) return r; }
+  const k = pageKey(it.url);
+  const r = k && jobs.find((x) => x.url && pageKey(x.url) === k);
+  if (r) return r;
+  const page = toks(`${it.title} ${it.url}`);
+  let best = null, bestS = 0;
+  for (const x of jobs) {
+    const c = [...toks(x.company)], t = [...toks(x.title)];
+    if (!c.length || !c.every((w) => page.has(w))) continue;  // the company must be named
+    const s = t.filter((w) => page.has(w)).length / Math.max(1, t.length);
+    if (s > bestS) { best = x; bestS = s; }
+  }
+  return bestS >= 0.5 ? best : null;
+}
+
 function StatusLine({ ov, running }) {
   const last = STATIC ? meta().generated_at : ov?.schedule?.last_run;
   return (
@@ -801,7 +821,10 @@ export default function App() {
     .filter((r) => m[r.id]?.what !== "skipped" && r.user_status !== "hidden")
     .map((r) => ({ ...(queues[r.id] || {}), ...r, ...(m[r.id]?.what === "applied" ? { user_status: "applied", marked_at: new Date(m[r.id].at).toISOString() } : {}) }))
     .sort((a, b) => (a.est - b.est) || (b.score || 0) - (a.score || 0)), [rawJobs, queues, m]);
-  const pending = STATIC ? Object.values(m).filter((x) => !x.synced && x.what !== "answered").length : 0;
+  // marks the hourly search already knows about (e.g. it found your confirmation email) need no Sync
+  const serverApplied = useMemo(() => new Set((rawJobs || []).filter((r) => r.user_status === "applied").map((r) => r.id)), [rawJobs]);
+  const pending = STATIC ? Object.entries(m).filter(([id, x]) => !x.synced && x.what !== "answered"
+    && !(x.what === "applied" && serverApplied.has(id))).length : 0;
   const syncNow = () => {
     const all = marks.all();
     const lines = Object.values(all).filter((x) => !x.synced && x.what !== "answered").map((x) => `${x.what === "applied" ? "APPLIED" : "SKIP"} ${x.code}`);
@@ -813,6 +836,35 @@ export default function App() {
     reload();
   };
   const act = { ...useActions(toast, reload, P), open: setJob, find: (id) => (jobs || []).find((x) => x.id === id) };
+
+  // Applications the Autofill extension saw you submit ("application submitted" on their page): marked applied
+  // here automatically, so nobody has to press "I applied".
+  useEffect(() => {
+    if (!rawJobs) return;
+    let stop = false;
+    const check = async () => {
+      const got = await askExt({ type: "applied-get" }, "applied-log");
+      if (stop || !got || !got.items?.length) return;
+      const done = [], names = [];
+      for (const it of got.items) {
+        const r = matchApplied(it, rawJobs);
+        if (r) {
+          if (r.user_status !== "applied" && m[r.id]?.what !== "applied") {
+            if (STATIC) marks.set(r.id, "applied", r.code);
+            else await api.post(`/api/jobs/${r.id}/status`, { user_status: "applied" }).catch(() => {});
+            names.push(`${r.title} at ${r.company}`);
+          }
+          done.push(it.key);
+        } else if (Date.now() - it.at > 7 * 86400e3) done.push(it.key);  // a job InternSearch never listed
+      }
+      if (done.length) postExt({ type: "applied-ack", keys: done });
+      if (names.length) { toast(`Marked as applied automatically: ${names.join(", ")}.`); reload(); }
+    };
+    check();
+    const t = setInterval(check, 20000);
+    addEventListener("focus", check);
+    return () => { stop = true; clearInterval(t); removeEventListener("focus", check); };
+  }, [rawJobs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {  // PC app only: show when a search is running and refresh when it ends
     if (STATIC) return;

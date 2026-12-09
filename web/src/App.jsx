@@ -861,7 +861,7 @@ export default function App() {
       ...(m[r.id]?.what === "applied" ? { user_status: "applied", marked_at: new Date(m[r.id].at).toISOString() } : {}) }))
     .sort((a, b) => (a.est - b.est) || (b.score || 0) - (a.score || 0)), [rawJobs, queues, m]);
   // changes not yet saved online (no internet, or sharing not switched on)
-  const pending = STATIC ? Object.values(m).filter((x) => !x.synced).length : 0;
+  const pending = STATIC ? Object.values(m).filter((x) => !x.sharedOk).length : 0;
   // everyone's marks (you, your helpers): fetched every 20 seconds and when you come back to the tab
   useEffect(() => {
     if (!STATIC || !rawJobs || !shared.on()) return;
@@ -873,7 +873,7 @@ export default function App() {
         for (const [id, x] of marks.unsynced())  // retry what didn't get online before
           if (await shared.push({ id, code: x.code, what: x.what, at: x.at })) {
             const n = marks.all();
-            if (n[id] && n[id].at === x.at) { n[id].synced = true; LS.set("is_marks", n); pushed = true; }
+            if (n[id] && n[id].at === x.at) { n[id].sharedOk = true; LS.set("is_marks", n); pushed = true; }
           }
         await profileSync.push();  // a profile change that didn't get online before
         const recs = await shared.pull();

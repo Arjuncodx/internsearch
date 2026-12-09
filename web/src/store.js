@@ -45,12 +45,12 @@ export const marks = {
     if (job && m[id]?.what !== what) shared.notify(what, job, extra);
     if (m[id] && RANK[m[id].what] > RANK[what]) {  // an answer never undoes "applied" / "not interested"
       m[id] = { ...m[id], answered: true };
-    } else m[id] = { ...(m[id] || {}), what, code, at: Date.now(), synced: false, ...(what === "answered" ? { answered: true } : {}) };
+    } else m[id] = { ...(m[id] || {}), what, code, at: Date.now(), sharedOk: false, ...(what === "answered" ? { answered: true } : {}) };
     LS.set("is_marks", m);
     if (shared.on()) shared.push({ id, code, what, at: m[id].at, ...extra }).then((ok) => {
       if (!ok) return;
       const n = marks.all();
-      if (n[id] && n[id].at <= m[id].at) { n[id].synced = true; LS.set("is_marks", n); }
+      if (n[id] && n[id].at <= m[id].at) { n[id].sharedOk = true; LS.set("is_marks", n); }
     });
   },
   // marks from the shared log (everyone's), newest wins; codeToId maps the 6-letter codes of plain records
@@ -62,18 +62,18 @@ export const marks = {
       if (!id) continue;
       const cur = m[id];
       if (r.what === "answered") {
-        if (!cur?.answered) { m[id] = cur ? { ...cur, answered: true } : { what: "answered", code: r.code, at: r.at, synced: true, answered: true }; changed = true; }
+        if (!cur?.answered) { m[id] = cur ? { ...cur, answered: true } : { what: "answered", code: r.code, at: r.at, sharedOk: true, answered: true }; changed = true; }
         continue;
       }
-      if (cur && RANK[cur.what] >= RANK[r.what] && (cur.at || 0) >= (r.at || 0)) { if (!cur.synced && cur.what === r.what && cur.at === r.at) { cur.synced = true; changed = true; } continue; }
-      if (cur && cur.what === r.what) { if (!cur.synced) { cur.synced = true; changed = true; } continue; }
-      m[id] = { ...(cur || {}), what: r.what, code: r.code, at: r.at || Date.now(), synced: true };
+      if (cur && RANK[cur.what] >= RANK[r.what] && (cur.at || 0) >= (r.at || 0)) { if (!cur.sharedOk && cur.what === r.what && cur.at === r.at) { cur.sharedOk = true; changed = true; } continue; }
+      if (cur && cur.what === r.what) { if (!cur.sharedOk) { cur.sharedOk = true; changed = true; } continue; }
+      m[id] = { ...(cur || {}), what: r.what, code: r.code, at: r.at || Date.now(), sharedOk: true };
       changed = true;
     }
     if (changed) LS.set("is_marks", m);
     return changed;
   },
-  unsynced: () => Object.entries(marks.all()).filter(([, x]) => !x.synced),
+  unsynced: () => Object.entries(marks.all()).filter(([, x]) => !x.sharedOk),
   opened: (id) => {
     const m = LS.get("is_opened", {});
     m[id] = Date.now();

@@ -28,9 +28,9 @@ def _robots(origin):
     rp = robotparser.RobotFileParser()
     try:
         r = requests.get(origin + "/robots.txt", headers=UA, timeout=10)
-        if r.status_code in (401, 403):  # robots.txt itself is locked: treat the whole site as off limits
+        if r.status_code >= 500:  # RFC 9309: robots.txt unreachable (server error) -> assume everything disallowed
             rp.disallow_all = True
-        else:
+        else:  # 200: its rules; 4xx (none / not public): RFC 9309 says crawling is allowed
             rp.parse(r.text.splitlines() if r.status_code == 200 else [])
     except requests.RequestException:
         rp.parse([])

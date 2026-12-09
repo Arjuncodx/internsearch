@@ -115,15 +115,26 @@ def discover(con, sources=None):
     if sources and "boards" in sources:  # old name for the company boards
         sources = list(sources) + ["careers"]
     found = []
-    for name, fn in fetchers.items():
-        if sources and name not in sources:
+    # all sources at once, each with a time limit: one hung site must never use up the hour
+    from concurrent.futures import ThreadPoolExecutor, wait
+    limits = (CONFIG.get("source_minutes") or {})
+    todo = {n: f for n, f in fetchers.items() if not sources or n in sources}
+    pool = ThreadPoolExecutor(max_workers=max(1, len(todo)), thread_name_prefix="source")
+    futs = {pool.submit(fn): name for name, fn in todo.items()}
+    started = time.time()
+    for fut, name in futs.items():
+        left = 60 * float(limits.get(name, limits.get("default", 12))) - (time.time() - started)
+        done, _ = wait([fut], timeout=max(1, left))
+        if not done:
+            log.warning("source %s took too long, skipped this run", name)
             continue
         try:
-            got = fn()
+            got = fut.result()
             log.info("source %s: %d", name, len(got))
             found += got
         except Exception as e:
             log.warning("source %s failed: %s", name, e)
+    pool.shutdown(wait=False, cancel_futures=True)
     known = {r["nkey"] for r in con.execute("SELECT nkey FROM jobs WHERE nkey!=''")}
     blocked = bad_companies(con)
     new = rejected = 0

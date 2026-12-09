@@ -306,6 +306,10 @@ careers_crawl:
     - https://raw.githubusercontent.com/pHequals7/isjb/main/data/gc.json
     - https://raw.githubusercontent.com/pHequals7/isjb/main/data/blume.json
 
+source_minutes:                   # sources run side by side; one that takes longer is skipped for that run
+  default: 12
+  careers: 20                     # company-list refresh (<= 6 min) + careers crawl (<= 10 min)
+
 notify:
   telegram_new_matches: true      # every new match (score >= min_score) goes to the Telegram group once
   min_score: 60

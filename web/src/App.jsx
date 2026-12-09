@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, Briefcase, Check, CheckCircle2, ChevronDown, Clock, Copy, Download,
-  ExternalLink, EyeOff, FileText, GraduationCap, House, Info, Lock, Mail, MapPin, MessageSquare, Plus, Puzzle,
-  RefreshCw, Search, Send, Sparkles, Trash2, Upload, User, Wallet, X, Zap,
+  ExternalLink, EyeOff, FileText, GraduationCap, Info, Lock, Mail, MapPin, MessageSquare, Plus, Puzzle,
+  RefreshCw, Search, Send, Sparkles, Trash2, Upload, Wallet, X, Zap,
 } from "lucide-react";
 import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, toB64 } from "./store.js";
+import JobBoard from "./JobBoard.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
@@ -756,6 +757,19 @@ function Fold({ title, children }) {
 }
 
 // ================================================================ shell
+function StatusLine({ ov, running }) {
+  const last = STATIC ? meta().generated_at : ov?.schedule?.last_run;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-100 bg-[#eef0f8] px-5 pb-3 text-[13px] md:px-8">
+      <span className="inline-flex items-center gap-2 text-slate-700">
+        <span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
+        {running ? "Searching for jobs right now…" : <>Searches automatically every hour{last && <> · last search <b className="font-medium">{ago(last)}</b></>}</>}
+      </span>
+      <span className="inline-flex items-center gap-1.5 text-slate-500"><Lock className="h-3.5 w-3.5" /> Nothing is ever sent without you</span>
+    </div>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState(() => location.hash.slice(1) || "home");
   const [job, setJob] = useState(null);
@@ -810,50 +824,52 @@ export default function App() {
 
   const count = (kinds) => (jobs || []).filter((r) => kinds.includes(r.kind) && stage(r, opened[r.id]) !== "applied").length;
   const NAV = [
-    ["home", "Home", House],
-    ["internships", "Internships", GraduationCap, count(["internship"])],
-    ["jobs", "Fresher jobs", Briefcase, count(["fresher", "job"])],
-    ["applied", "Applied", CheckCircle2, (jobs || []).filter((r) => stage(r) === "applied").length],
-    ["profile", "Profile & documents", User],
-    ["autofill", "Autofill", Zap, P.ext ? null : "!"],
+    ["home", "Home"],
+    ["browse", "Browse all"],
+    ["internships", "Internships", count(["internship"])],
+    ["jobs", "Fresher jobs", count(["fresher", "job"])],
+    ["applied", "Applied", (jobs || []).filter((r) => stage(r) === "applied").length],
+    ["profile", "Profile"],
+    ["autofill", "Autofill", P.ext ? null : "!"],
   ];
-  const last = STATIC ? meta().generated_at : ov?.schedule?.last_run;
 
   return (
-    <div className="min-h-screen md:flex">
-      <aside className="sticky top-0 z-30 flex shrink-0 flex-col border-b border-slate-200 bg-white md:h-screen md:w-64 md:border-r md:border-b-0">
-        <button onClick={() => go("home")} className="flex items-center gap-2.5 px-5 pt-5 pb-3 md:pb-6">
-          <div className="grid h-9 w-9 place-items-center rounded-xl bg-brand-600 text-white shadow-sm"><Zap className="h-5 w-5" /></div>
-          <span className="text-lg font-bold tracking-tight">InternSearch</span>
-        </button>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
-          {NAV.map(([k, label, Icon, n]) => (
-            <button key={k} onClick={() => go(k)}
-              className={`flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-[14.5px] transition ${page === k ? "bg-brand-50 font-semibold text-brand-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
-              <Icon className="h-[18px] w-[18px]" /><span className="flex-1 text-left">{label}</span>
-              {n != null && n !== 0 && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${n === "!" ? "bg-amber-100 text-amber-700" : page === k ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600"}`}>{n}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto hidden space-y-3 p-5 text-xs text-slate-500 md:block">
-          <div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />{running ? "Searching right now…" : <>New jobs every hour{last && <> · last {ago(last)}</>}</>}</div>
-          <div className="flex items-center gap-2"><Lock className="h-3.5 w-3.5" /> Nothing is sent without you</div>
-          {!STATIC && <button className="btn-ghost w-full !py-1.5" disabled={running} onClick={run}><RefreshCw className="h-4 w-4" /> Search now</button>}
-          {STATIC && <button className="btn-link" onClick={() => { localStorage.removeItem("is_key"); location.reload(); }}><Lock className="h-3.5 w-3.5" /> Lock</button>}
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-9">
-        <div className="mx-auto max-w-4xl">
-          {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} syncNow={syncNow} />}
-          {page === "internships" && <JobList jobs={jobs} kinds={["internship"]} act={act} opened={opened} title="Internships"
-            sub="Matched to your resume, best first. Fake, paid-to-join, old and far-away ones are already removed." />}
-          {page === "jobs" && <JobList jobs={jobs} kinds={["fresher", "job"]} act={act} opened={opened} title="Fresher jobs"
-            sub="Entry-level jobs that fit your resume. Internships come first on the Internships page." />}
-          {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} syncNow={syncNow} />}
-          {page === "profile" && <Profile P={P} toast={toast} />}
-          {page === "autofill" && <Autofill P={P} />}
-        </div>
-      </main>
+    <div className="min-h-screen px-0 py-0 md:px-6 md:py-6">
+      <div className="mx-auto max-w-[1440px] overflow-hidden bg-white md:rounded-[32px] md:shadow-sm">
+        <header className="flex flex-wrap items-center gap-3 bg-[#eef0f8] px-5 py-4 md:px-8">
+          <button onClick={() => go("home")} className="mr-auto flex items-center gap-2.5 lg:mr-0 lg:w-48">
+            <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-brand-400 to-brand-600 text-white"><Zap className="h-[18px] w-[18px]" /></div>
+            <span className="text-xl font-semibold tracking-tight text-slate-800">InternSearch</span>
+          </button>
+          <nav className="scroll-thin order-3 flex w-full gap-1 overflow-x-auto lg:order-none lg:w-auto lg:flex-1 lg:justify-center">
+            {NAV.map(([k, label, n]) => (
+              <button key={k} onClick={() => go(k)}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-4 py-2 text-[15px] transition ${page === k ? "border-slate-800 font-medium text-slate-900" : "border-transparent text-slate-600 hover:text-slate-900"}`}>
+                {label}
+                {n != null && n !== 0 && <span className={`rounded-full px-1.5 text-xs font-semibold tabular-nums ${n === "!" ? "bg-amber-100 text-amber-700" : "bg-white text-slate-600"}`}>{n}</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2 lg:w-48 lg:justify-end">
+            {!STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Search for new jobs now" disabled={running} onClick={run}><RefreshCw className={`h-[18px] w-[18px] ${running ? "animate-spin" : ""}`} /></button>}
+            {STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Lock" onClick={() => { localStorage.removeItem("is_key"); location.reload(); }}><Lock className="h-[18px] w-[18px]" /></button>}
+          </div>
+        </header>
+        <StatusLine ov={ov} running={running} />
+        <main className="min-h-[70vh] px-4 py-6 md:px-6">
+          {page === "browse" && <JobBoard jobs={jobs} openJob={setJob} onRun={STATIC ? null : run} running={running} />}
+          <div className="mx-auto max-w-4xl md:px-2">
+            {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} syncNow={syncNow} />}
+            {page === "internships" && <JobList jobs={jobs} kinds={["internship"]} act={act} opened={opened} title="Internships"
+              sub="Matched to your resume, best first. Fake, paid-to-join, old and far-away ones are already removed." />}
+            {page === "jobs" && <JobList jobs={jobs} kinds={["fresher", "job"]} act={act} opened={opened} title="Fresher jobs"
+              sub="Entry-level jobs that fit your resume. Internships come first on the Internships page." />}
+            {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} syncNow={syncNow} />}
+            {page === "profile" && <Profile P={P} toast={toast} />}
+            {page === "autofill" && <Autofill P={P} />}
+          </div>
+        </main>
+      </div>
       {job && <Panel id={job} onClose={closeJob} act={act} P={P} opened={opened} />}
       <Toast msg={toastMsg} onDone={() => setToast(null)} />
     </div>

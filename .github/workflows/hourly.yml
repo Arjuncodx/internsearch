@@ -6,14 +6,12 @@ name: hourly
 # 'state' branch, and the website data is encrypted too. Logs are kept inside the encrypted state, not printed.
 # How it keeps running every hour by itself: GitHub's own hourly timer (schedule) often starts runs late or skips
 # them, so every run ends with the 'next' job, which waits until the next hour and starts the following run.
-# The timer stays on as a backup that restarts the chain, and a push to main starts a run too (new code goes live).
+# The timer stays on as a backup that restarts the chain if it ever stops. Pushing code does not start a run.
+run-name: Hourly search
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths-ignore: ["**.md"]
 
 permissions:
   contents: write

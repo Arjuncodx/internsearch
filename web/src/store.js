@@ -40,8 +40,9 @@ export const b64Url = (f) => `data:${f.type || "application/pdf"};base64,${f.b64
 const RANK = { answered: 0, applied: 1, skipped: 1 };
 export const marks = {
   all: () => LS.get("is_marks", {}),
-  set: (id, what, code, extra = {}) => {
+  set: (id, what, code, extra = {}, job = null) => {
     const m = marks.all();
+    if (job && m[id]?.what !== what) shared.notify(what, job, extra);
     if (m[id] && RANK[m[id].what] > RANK[what]) {  // an answer never undoes "applied" / "not interested"
       m[id] = { ...m[id], answered: true };
     } else m[id] = { ...(m[id] || {}), what, code, at: Date.now(), synced: false, ...(what === "answered" ? { answered: true } : {}) };
@@ -81,6 +82,17 @@ export const marks = {
   openedAll: () => LS.get("is_opened", {}),
 };
 
+// ---------------------------------------------------------------- who is using this browser (for Telegram messages)
+export const who = {
+  get: () => LS.get("is_who", ""),
+  set: (n) => LS.set("is_who", (n || "").trim().slice(0, 30)),
+  ask: () => {
+    let n = who.get();
+    if (!n) { n = (prompt("Your name, shown in the InternSearch Telegram group (asked once on this device):") || "").trim().slice(0, 30); if (n) who.set(n); }
+    return n || "Someone";
+  },
+};
+
 // ---------------------------------------------------------------- shared marks (GitHub issue, encrypted)
 // Each mark is one comment on a locked issue of the repo, encrypted with a key that only comes inside data.enc
 // (so only people with the website password can read or write them). Same idea as hunter/sync.py.
@@ -94,6 +106,20 @@ export const shared = {
     S = { ...cfg, ck: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]), cache: LS.get(`is_shared_${cfg.issue}`, { since: "", recs: [], ids: [] }) };
   },
   on: () => !!S,
+  // one message in the Telegram group per mark: "✅ Apshana applied: Data Intern at Acme"
+  notify: (what, job, extra = {}) => {
+    if (!S?.tg_token || !S?.tg_chat) return;
+    const name = who.ask();
+    const role = `${job.title} at ${job.company}`;
+    const text = what === "applied" ? `✅ ${name} applied: ${role}${extra.auto ? " (detected automatically)" : ""}`
+      : what === "skipped" ? `🚫 ${name} skipped: ${role}`
+      : `💬 ${name} answered the questions for ${role}. The application is rewritten within the hour.`;
+    fetch(`https://api.telegram.org/bot${S.tg_token}/sendMessage`, {
+      method: "POST", mode: "no-cors",
+      body: new URLSearchParams({ chat_id: S.tg_chat, text: job.url ? `${text}
+${job.url}` : text, disable_web_page_preview: "true" }),
+    }).catch(() => {});
+  },
   canWrite: () => !!S?.token,
   gh: (path, opt = {}) => fetch(`https://api.github.com/repos/${S.repo}/issues/${S.issue}${path}`, {
     ...opt, cache: "no-store",

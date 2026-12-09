@@ -41,6 +41,13 @@ def main():
     r = repo()
     for name, value in (("TELEGRAM_BOT_TOKEN", token), ("TELEGRAM_CHAT_ID", str(chat))):
         subprocess.run(["gh", "secret", "set", name, "-R", r], input=value.encode(), check=True)
+    from .common import ROOT  # also keep the group id in your local .env (for local runs and test builds)
+    envf = ROOT / ".env"
+    lines = envf.read_text(encoding="utf-8").splitlines() if envf.exists() else []
+    lines = [x for x in lines if not x.startswith("TELEGRAM_CHAT_ID=")] + [f"TELEGRAM_CHAT_ID={chat}"]
+    envf.write_text("
+".join(lines) + "
+", encoding="utf-8")
     print(f"Done: @{me['username']} posts to '{chats[chat]}'. Check the group for the test message.")
 
 

@@ -213,7 +213,9 @@ def build_site(dist):
                      "every_minutes": 60, "report_to": web.CONFIG.get("report", {}).get("email_to", ""),
                      # shared marks (see sync.py): inside the encrypted file, so only password holders get them
                      "sync": {"repo": sync.repo(), "issue": sync.issue(), "key": sync.key(pw).hex(),
-                              "token": env("SYNC_TOKEN") or ""}}
+                              "token": env("SYNC_TOKEN") or "",
+                              # the website posts "Apshana applied to ..." to the Telegram group at once
+                              "tg_token": env("TELEGRAM_BOT_TOKEN") or "", "tg_chat": env("TELEGRAM_CHAT_ID") or ""}}
     blob = encrypt(gzip.compress(json.dumps(data, default=str).encode()), pw)
     Path(dist).mkdir(parents=True, exist_ok=True)
     (Path(dist) / "data.enc").write_bytes(blob)

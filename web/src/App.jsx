@@ -211,11 +211,11 @@ function useActions(toast, reload, P) {
     },
     applied: (r) => {
       if (!STATIC) return api.post(`/api/jobs/${r.id}/status`, { user_status: "applied" }).then(() => { toast("Marked as applied."); reload(); });
-      marks.set(r.id, "applied", r.code); toast("Marked as applied."); reload();
+      marks.set(r.id, "applied", r.code, {}, r); toast("Marked as applied."); reload();
     },
     skip: (r) => {
       if (!STATIC) return api.post(`/api/jobs/${r.id}/skip`).then(() => { toast("Hidden."); reload(); });
-      marks.set(r.id, "skipped", r.code); toast("Hidden. It won't show again."); reload();
+      marks.set(r.id, "skipped", r.code, {}, r); toast("Hidden. It won't show again."); reload();
     },
     send: (r) => {
       if (STATIC) {
@@ -231,7 +231,7 @@ function useActions(toast, reload, P) {
       const filled = r.needs_info.map((q, i) => [q, i, (answers[i] || "").trim()]).filter(([, , v]) => v);
       if (!filled.length) return toast("Type an answer first.");
       if (STATIC) {
-        marks.set(r.id, "answered", r.code, { answers: Object.fromEntries(filled.map(([, i, v]) => [i + 1, v])) });
+        marks.set(r.id, "answered", r.code, { answers: Object.fromEntries(filled.map(([, i, v]) => [i + 1, v])) }, r);
         toast("Saved for everyone. Within the hour the application is rewritten with your answer.");
         return reload();
       }
@@ -902,7 +902,7 @@ export default function App() {
         const r = matchApplied(it, rawJobs);
         if (r) {
           if (r.user_status !== "applied" && m[r.id]?.what !== "applied") {
-            if (STATIC) marks.set(r.id, "applied", r.code);
+            if (STATIC) marks.set(r.id, "applied", r.code, { auto: true }, r);
             else await api.post(`/api/jobs/${r.id}/status`, { user_status: "applied" }).catch(() => {});
             names.push(`${r.title} at ${r.company}`);
           }

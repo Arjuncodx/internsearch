@@ -21,6 +21,11 @@
     let n = 0; A.forEach((w) => B.has(w) && n++);
     return n / Math.max(A.size, B.size);
   };
+  // rich-text boxes (Internshala's cover letter is a Quill editor: a contenteditable div, not a textarea)
+  const EDITOR = "[contenteditable=true][role=textbox],.ql-editor[contenteditable=true],.ProseMirror[contenteditable=true],"
+    + ".public-DraftEditor-content[contenteditable=true],.note-editable[contenteditable=true],[contenteditable=true][aria-multiline=true]";
+  const isLong = (el) => el.tagName === "TEXTAREA" || el.isContentEditable;
+  const valueOf = (el) => (el.isContentEditable ? el.innerText : el.value) || "";
   const visible = (el) => {
     if (el.type === "file") return true; // file inputs are often hidden behind a nice button
     const r = el.getBoundingClientRect(), st = getComputedStyle(el);
@@ -57,6 +62,7 @@
       }
     }
     add(el.getAttribute("placeholder"));
+    add(el.getAttribute("data-placeholder"));
     add(el.getAttribute("data-automation-id"));
     add(el.getAttribute("data-qa"));
     add(el.name);
@@ -127,13 +133,13 @@
       if (!t) continue;
       for (const [key, re] of RULES) {
         if (re.test(t)) {
-          if (key === "cover" && el.tagName !== "TEXTAREA" && !(el.maxLength > 200)) continue;
-          if (key === "skills" && el.tagName === "TEXTAREA" && /why|describe/.test(t)) return "cover";
+          if (key === "cover" && !isLong(el) && !(el.maxLength > 200)) continue;
+          if (key === "skills" && isLong(el) && /why|describe/.test(t)) return "cover";
           return key;
         }
       }
     }
-    if (el.tagName === "TEXTAREA" && labels.some((l) => /letter|why|about|tell/i.test(l))) return "cover";
+    if (isLong(el) && labels.some((l) => /letter|why|about|tell|hired/i.test(l))) return "cover";
     return null;
   }
 
@@ -280,8 +286,8 @@
   function learnFrom(el, labels) { // remember what you type into a field we couldn't fill
     if (el.dataset.isLearn) return;
     el.dataset.isLearn = "1";
-    el.addEventListener("change", () => {
-      const v = el.tagName === "SELECT" ? el.options[el.selectedIndex]?.text : el.value;
+    el.addEventListener(el.isContentEditable ? "blur" : "change", () => {  // editable divs fire no "change"
+      const v = el.tagName === "SELECT" ? el.options[el.selectedIndex]?.text : valueOf(el);
       const k = norm(labels[0]);
       if (!k || !v || !String(v).trim() || el.type === "file" || el.type === "password") return;
       S.learned = { ...(S.learned || {}), [k]: String(v).slice(0, 3000) };
@@ -294,12 +300,13 @@
   // ------------------------------------------------------------ filling
   const isEmpty = (el) => {
     if (el.tagName === "SELECT") return el.selectedIndex <= 0 || !el.value || /^(select|choose|--|please)/i.test(el.options[el.selectedIndex]?.text || "");
-    return !(el.value || "").trim();
+    return !valueOf(el).trim();
   };
   const required = (el, labels) => el.required || el.getAttribute("aria-required") === "true" || labels.some((l) => /\*\s*$/.test(l));
 
   function fields(root = document) {
-    return [...root.querySelectorAll("input,textarea,select,[contenteditable=true][role=textbox]")].filter((el) => {
+    return [...root.querySelectorAll("input,textarea,select," + EDITOR)].filter((el) => {
+      if (el.isContentEditable && el.parentElement && el.parentElement.closest("[contenteditable=true]")) return false; // inside another editor
       const t = (el.type || "").toLowerCase();
       if (["hidden", "submit", "button", "image", "reset", "password", "search", "checkbox"].includes(t)) return false;
       if (el.disabled || el.readOnly) return false;
@@ -348,7 +355,13 @@
         } else if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list" || /select__input/.test(el.className)) {
           ok = await fillCombobox(el, v);
         } else if (el.isContentEditable) {
-          el.focus(); document.execCommand("insertText", false, v); ok = true;
+          el.focus();
+          const sel = getSelection(), range = document.createRange();
+          range.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(range);  // replace Quill's empty <p><br></p>
+          document.execCommand("insertText", false, v);
+          if (!valueOf(el).trim()) { el.innerText = v; el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: v })); }
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          ok = !!valueOf(el).trim();
         } else {
           if (key === "dob" || key === "available_from") v = fmtDate(v, el);
           if (el.type === "number") v = (v.match(/\d+(\.\d+)?/) || [""])[0];

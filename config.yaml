@@ -14,8 +14,9 @@ timezone: Asia/Kolkata
 send_window_hours: [9, 20]       # applications go out only between 09:00 and 20:00 IST
 report_hour: 21
 report:
-  update_every_hours: 1          # after every hourly run: email you what was sent / what needs you
-  daily_summary_hour: 21         # full daily summary email once a day
+  email: false                   # no update / daily summary emails: everything (questions, apply-yourself) is on the website
+  update_every_hours: 1          # (when email: true) after every hourly run: email you what was sent / what needs you
+  daily_summary_hour: 21         # (when email: true) full daily summary email once a day
   email_to: arjun192005@gmail.com
 
 # Hourly loop (runs inside the web app, or `python -m hunter loop`)

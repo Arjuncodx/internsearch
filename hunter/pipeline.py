@@ -784,9 +784,10 @@ def daily_report(con, force=False):
     runs = int(meta_get(con, f"runs_{today_str()}") or 0) + 1
     meta_set(con, f"runs_{today_str()}", runs)
 
+    emails = rcfg.get("email", True)  # report.email: false = no update / summary emails; everything is on the website
     last = meta_get(con, "last_update_at") or now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     upd = report.build_update(con, last)
-    if upd:
+    if upd and emails:
         try:
             if mailer.send_self(upd["subject"], upd["text"], upd["html"]):
                 event(con, "report", f"Update emailed to {rcfg.get('email_to')}: {upd['subject']}")
@@ -802,7 +803,7 @@ def daily_report(con, force=False):
     OUT.mkdir(exist_ok=True)
     (OUT / f"summary_{today_str()}.txt").write_text(s["text"], encoding="utf-8")
     try:
-        if mailer.send_self(s["subject"], s["text"], s["html"]):
+        if emails and mailer.send_self(s["subject"], s["text"], s["html"]):
             event(con, "report", f"Daily summary emailed to {rcfg.get('email_to')}")
     except Exception as e:
         log.warning("daily summary email failed: %s", e)

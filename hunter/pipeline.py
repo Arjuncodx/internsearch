@@ -9,7 +9,7 @@ from . import contacts, filtering, mailer, pack, report, scoring
 from .common import COMPANIES, CONFIG, MASTER, OUT, ROOT, VAULT, HOME, env, fake_mode, job_id, log, now_ist, today_str
 from .db import event, meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
-from .sources import adzuna, alerts, boards, more, remote
+from .sources import adzuna, alerts, careers_crawl, more, remote
 
 SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "120"))  # AI-ranked per run, BATCH jobs per call
 BATCH = int(env("HUNTER_SCORE_BATCH", "6"))
@@ -109,8 +109,11 @@ def block_company(con, company, why):
 def discover(con, sources=None):
     expire_old(con)  # start of every run
     refilter_existing(con)
-    fetchers = {"boards": boards.fetch_all, "adzuna": adzuna.fetch_all, "remote": remote.fetch_all,
+    # careers = every watched company's careers page / job board (includes the companies.yaml boards)
+    fetchers = {"careers": careers_crawl.fetch_all, "adzuna": adzuna.fetch_all, "remote": remote.fetch_all,
                 "india": more.fetch_all, "alerts": alerts.fetch_all}
+    if sources and "boards" in sources:  # old name for the company boards
+        sources = list(sources) + ["careers"]
     found = []
     for name, fn in fetchers.items():
         if sources and name not in sources:
@@ -245,6 +248,45 @@ def score(con):
     log.info("scored %d (%d re-scored)", n, rescored)
     if fails and not n:
         _ai_problem(con, last_err)
+
+
+def notify_new_matches(con):
+    """Every new good match goes to the Telegram group as soon as it is scored, once. Openings found on a company's
+    own careers page are marked as such (few other applicants see those). Returns how many were announced."""
+    from .common import env as _env
+    ncfg = CONFIG.get("notify") or {}
+    if not ncfg.get("telegram_new_matches", True):
+        return 0
+    if not meta_get(con, "notify_started"):  # first run with this feature: don't flood the group with old matches
+        from datetime import timedelta
+        cutoff = (now_ist() - timedelta(hours=2)).isoformat()
+        con.execute("UPDATE jobs SET notified_at='before' WHERE COALESCE(notified_at,'')='' AND found_at<?", (cutoff,))
+        meta_set(con, "notify_started", now_ist().isoformat())
+        con.commit()
+    floor = int(ncfg.get("min_score", CONFIG["min_score"]))
+    rows = con.execute("""SELECT * FROM jobs WHERE COALESCE(notified_at,'')='' AND COALESCE(score,0)>=?
+                          AND status NOT IN ('rejected','expired','closed','new')
+                          AND COALESCE(user_status,'') NOT IN ('hidden','applied','rejected')
+                          ORDER BY (source LIKE 'careers:%') DESC, score DESC""", (floor,)).fetchall()
+    if not rows:
+        return 0
+    if not (_env("TELEGRAM_BOT_TOKEN") and _env("TELEGRAM_CHAT_ID")):
+        return 0  # not set up: nothing to send, keep them for when it is
+    top = rows[: int(ncfg.get("max_per_message", 15))]
+    lines = [f"New openings for you ({len(rows)}):", ""]
+    for j in top:
+        where = "company careers page" if (j["source"] or "").startswith("careers:") else (j["source"] or "").split(":")[0]
+        lines.append(f"[{j['score']}] {j['company']} | {j['title']} | {j['location'] or 'location not stated'}")
+        lines.append(f"   via {where}: {j['url']}")
+    if len(rows) > len(top):
+        lines.append(f"\n+{len(rows) - len(top)} more on the website")
+    if not report.telegram("\n".join(lines)):
+        return 0  # Telegram unreachable: try again next run
+    stamp = now_ist().isoformat()
+    con.executemany("UPDATE jobs SET notified_at=? WHERE id=?", [(stamp, j["id"]) for j in rows])
+    con.commit()
+    event(con, "found", f"Sent {len(rows)} new matches to Telegram")
+    return len(rows)
 
 
 def _ai_problem(con, err):
@@ -893,6 +935,10 @@ def run_cycle(con, force_report=False, sources=None):
         sync_drafts(con)
     new = discover(con, sources)
     score(con)
+    try:  # new good matches reach the Telegram group right away, before the slower steps
+        notify_new_matches(con)
+    except Exception as e:
+        log.warning("Telegram new-match message failed: %s", e)
     build_packs(con)
     sent = 0
     if cloud:

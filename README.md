@@ -31,8 +31,7 @@ web app at http://127.0.0.1:8000.
 ## Sources
 | Source | What | How |
 |---|---|---|
-| Company career boards | Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee boards of the startups in `companies.yaml` | public APIs |
-| Startup careers pages | any page listed under `career_pages` in `config.yaml` | Google job markup on the page |
+| Company careers pages | the careers page or job board of thousands of Indian IT companies and startups, re-checked on a rotating schedule (see [docs/SOURCES.md](docs/SOURCES.md)). Companies come from `companies.yaml`, YC, Wikidata, public GitHub startup lists and job boards found in the Common Crawl index. Boards read: Keka, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable, Recruitee, Breezy, Teamtailor, Personio, BambooHR, Rippling, plus any careers page with job links or Google job markup | public job-board APIs / pages, robots.txt obeyed |
 | Unstop | internships + fresher jobs | public API |
 | Internshala | internship and fresher-job category pages | listing pages (robots.txt allows them) |
 | Y Combinator | jobs at YC startups | public page |
@@ -42,7 +41,9 @@ web app at http://127.0.0.1:8000.
 | Job-alert emails | LinkedIn, Naukri, Internshala, Wellfound, Unstop, Cutshort, Instahyre, Indeed, Hirist, Foundit… alerts in your Gmail | Gmail (IMAP) |
 | Remote boards | Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads | APIs / RSS |
 
-**Not scraped directly: LinkedIn, Naukri, Indeed, Glassdoor, Wellfound.** Their terms forbid automated access, and LinkedIn bans
+Every new match (score 60+) is posted to the Telegram group as soon as it is scored, once; careers-page openings are listed first.
+
+**Not scraped directly: LinkedIn, Naukri, Indeed, Glassdoor, Wellfound, Cutshort, Instahyre, Hirist.** Their terms forbid automated access, and LinkedIn bans
 accounts for it. Their jobs still arrive two legal ways: Google Jobs (JSearch) and their **job-alert emails**. Create job alerts on
 each site (for example "Machine Learning Intern, Bengaluru / Chennai / Remote") sent to arjun192005@gmail.com, and InternSearch
 reads them every hour.
@@ -121,6 +122,9 @@ python -m hunter run        # one cycle now (add --report-now to send the daily 
 python -m hunter loop       # hourly cycle without the web app
 python -m hunter discover   # find + filter only (no AI, no sending)
 python -m hunter find-boards  # detect career boards for the startups in startups.txt
+python -m hunter find-companies  # refresh the watched-company list now (takes up to 30 min)
+python -m hunter crawl-careers   # check the careers pages that are due now (no AI)
+python tests/test_careers.py     # offline tests for the careers crawler
 python tests/fake_run.py    # offline test (fake AI, nothing sent, temp folder)
 python tests/demo_server.py # web app with demo data at http://127.0.0.1:8765
 python tests/real_server.py # web app over a copy of your data (HUNTER_HOME) at http://127.0.0.1:8000, no hourly runs

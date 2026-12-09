@@ -23,12 +23,15 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) InternSearch/1.0 
 TIMEOUT = 30
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=20000)  # the careers crawler checks thousands of sites
 def _robots(origin):
     rp = robotparser.RobotFileParser()
     try:
-        r = requests.get(origin + "/robots.txt", headers=UA, timeout=15)
-        rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+        r = requests.get(origin + "/robots.txt", headers=UA, timeout=10)
+        if r.status_code in (401, 403):  # robots.txt itself is locked: treat the whole site as off limits
+            rp.disallow_all = True
+        else:
+            rp.parse(r.text.splitlines() if r.status_code == 200 else [])
     except requests.RequestException:
         rp.parse([])
     return rp

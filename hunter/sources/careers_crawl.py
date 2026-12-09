@@ -1,0 +1,264 @@
+"""Careers-page crawler: checks the careers page / job board of every company in the companies table, on a
+rotating schedule, and returns the openings in your roles.
+
+Per run it reads the companies that are due (budget: careers_crawl.max_companies_per_run and .minutes_per_run),
+most promising first: companies that had openings in your roles, then companies with Indian openings, then the rest.
+  - job board (ATS) known  -> the board's public job list (ats.py)
+  - plain careers page     -> schema.org JobPosting markup, else links that look like single openings
+                              (a few new ones opened for details). Unchanged pages (ETag / same content) cost one
+                              small request.
+  - website only           -> the careers page is found first (discover_companies.find_careers)
+When the next check happens depends on what was found: openings in your roles -> hours; Indian openings -> a day;
+foreign-only or empty -> several days; errors back off up to a month. One broken site never stops a run."""
+import hashlib
+import random
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import timedelta
+
+from ..common import CONFIG, log, now_ist, strip_html
+from ..db import connect
+from . import ats, discover_companies, polite
+
+CFG = CONFIG.get("careers_crawl") or {}
+_tls = threading.local()
+
+
+def _con():
+    c = getattr(_tls, "con", None)
+    if c is None:
+        c = _tls.con = connect()
+    return c
+
+
+def _filters():
+    from .. import filtering
+    return filtering
+
+
+def _relevant(job):
+    f = _filters()
+    return f.title_ok(job.get("title") or "")[0]
+
+
+def _india(job):
+    f = _filters()
+    return f.region(job.get("location")) in ("india", "tamil_nadu", "south_india") or (
+        f.is_remote(job.get("location")) and not f._remote_locked_abroad(job.get("location")))
+
+
+# ---------------------------------------------------------------- plain careers pages
+def read_page(row, known_ids):
+    """Jobs on a company's own careers page. Returns (jobs or None, etag, last_modified, page_hash, note)."""
+    url = row["careers_url"]
+    r = polite.get(url, etag=row["etag"] or "", last_modified=row["last_modified"] or "")
+    if r is None:
+        return None, "", "", "", "careers page not readable"
+    if r.status_code == 304:
+        return [], row["etag"], row["last_modified"], row["page_hash"], "unchanged"
+    page = r.text
+    h = hashlib.sha1(page.encode("utf-8", "ignore")).hexdigest()[:16]
+    et, lm = r.headers.get("ETag", ""), r.headers.get("Last-Modified", "")
+    if h == row["page_hash"]:
+        return [], et, lm, h, "unchanged"
+    a, s = ats.detect(page)
+    if a and a in ats.READERS:  # the page now embeds a job board: read the board, and keep it from now on
+        jobs = ats.read(a, s, row["name"])
+        return jobs, et, lm, h, f"board:{a}:{s}"
+    company = row["name"] or row["domain"]
+    city = row["city"] or ""
+    jobs = [ats.jsonld_to_job(d, r.url, company, city) for d in ats.jsonld_jobs(page)]
+    if not jobs:
+        from ..common import job_id
+        links = ats.html_job_links(page, r.url)
+        opened = 0
+        for title, link in links:
+            j = ats._job("page", company, title, "", link, "", "")
+            j["id"] = job_id(link, company, title)
+            if _relevant(j) and j["id"] not in known_ids and opened < int(CFG.get("details_per_page", 5)):
+                opened += 1  # open new openings in your roles for location, date and description
+                d = polite.get(link)
+                if d is not None and d.status_code == 200:
+                    found = list(ats.jsonld_jobs(d.text))
+                    if found:
+                        jj = ats.jsonld_to_job(found[0], link, company, city)
+                        jj["id"], jj["url"] = j["id"], link
+                        j = jj
+                    else:
+                        j["description"] = strip_html(d.text)[:6000]
+            if not j["location"] and city:
+                j["location"] = city
+                j["description"] = (f"(Location not stated on the careers page; the company is based in {city}.)\n"
+                                    + (j["description"] or ""))
+            jobs.append(j)
+    return jobs, et, lm, h, "page"
+
+
+# ---------------------------------------------------------------- one company
+def check(row, known_ids):
+    """Returns a dict with the outcome for this company (no DB writes except the careers finder)."""
+    out = {"key": row["key"], "jobs": None, "note": "", "etag": row["etag"], "lm": row["last_modified"],
+           "hash": row["page_hash"], "switch": None}
+    try:
+        if row["status"] == "new":  # website only: find its careers page first
+            res = discover_companies.find_careers(_con(), row)
+            out["note"] = res
+            fresh = _con().execute("SELECT * FROM companies WHERE key=?", (row["key"],)).fetchone()
+            if fresh["status"] == "merged":
+                fresh = _con().execute("SELECT * FROM companies WHERE key=?", (f"{fresh['ats']}:{fresh['ats_slug']}",)).fetchone()
+            if not fresh or fresh["status"] != "tracked":
+                out["found_only"] = True
+                return out
+            row = fresh
+            out["key"] = row["key"]
+        if row["ats"] == "page":
+            jobs, out["etag"], out["lm"], out["hash"], note = read_page(row, known_ids)
+            if note.startswith("board:"):
+                out["switch"] = note.split(":", 2)[1:]
+            out["note"] = note
+        else:
+            jobs = ats.read(row["ats"], row["ats_slug"], row["name"] or "")
+            out["note"] = row["ats"] if jobs is not None else f"{row['ats']} board not found or not readable"
+        if jobs is not None:
+            for j in jobs:
+                if not j["company"] or j["company"] == row["ats_slug"]:
+                    j["company"] = row["name"] or j["company"]
+                if row["domain"]:
+                    j.setdefault("domain", row["domain"])
+        out["jobs"] = jobs
+    except Exception as e:  # one broken site never stops the run
+        out["note"] = f"error: {type(e).__name__}: {str(e)[:120]}"
+        log.debug("careers check %s failed: %s", row["key"], e)
+    return out
+
+
+def _schedule(con, row, res):
+    now = now_ist()
+    jobs = res["jobs"]
+    if res.get("found_only"):
+        return 0, 0
+    if jobs is None:
+        fails = (row["fails"] or 0) + 1
+        days = min(2 ** fails, 30)
+        status = "dead" if fails >= int(CFG.get("max_fails", 6)) else row["status"]
+        con.execute("UPDATE companies SET fails=?, status=?, last_checked=?, next_check=?, last_result=? WHERE key=?",
+                    (fails, status, now.isoformat(), (now + timedelta(days=days)).isoformat(), res["note"][:200], res["key"]))
+        return 0, 0
+    rel = [j for j in jobs if _relevant(j)]
+    india = any(_india(j) for j in jobs) or (row["india"] or 0)
+    if rel:
+        hours = float(CFG.get("hours_if_relevant", 8))
+    elif res["note"] == "unchanged":
+        hours = 24 if (india or row["relevant_ever"]) else 72
+    elif india:
+        hours = float(CFG.get("hours_if_india", 24))
+    elif jobs:
+        hours = float(CFG.get("hours_if_foreign_only", 24 * 6))
+    else:
+        hours = float(CFG.get("hours_if_empty", 24 * 3))
+    hours *= random.uniform(0.8, 1.2)  # spread checks out over time
+    unchanged = res["note"] == "unchanged"
+    openings = row["openings"] if unchanged else len(jobs)
+    relevant = row["relevant"] if unchanged else len(rel)
+    result = (f"unchanged since last check ({openings} openings)" if unchanged else
+              f"{len(jobs)} openings, {len(rel)} in your roles")
+    con.execute("""UPDATE companies SET fails=0, last_checked=?, next_check=?, last_result=?, openings=?, relevant=?,
+                   relevant_ever=MAX(relevant_ever, ?), india=?, etag=?, last_modified=?, page_hash=? WHERE key=?""",
+                (now.isoformat(), (now + timedelta(hours=hours)).isoformat(), result, openings, relevant, relevant,
+                 1 if india else 0, res["etag"] or "", res["lm"] or "", res["hash"] or "", res["key"]))
+    if res.get("switch"):
+        a, s = res["switch"]
+        discover_companies._link_board(con, row, a, s)
+    return len(jobs), len(rel)
+
+
+# ---------------------------------------------------------------- one run
+def due(con, limit):
+    now = now_ist().isoformat()
+    tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
+                             ORDER BY relevant_ever DESC, india DESC, (last_checked='') DESC, next_check LIMIT ?""",
+                          (now, limit)).fetchall()
+    new_sites = con.execute("""SELECT * FROM companies WHERE status='new' ORDER BY added_at LIMIT ?""",
+                            (int(CFG.get("max_new_sites_per_run", 300)),)).fetchall()
+    return list(tracked), list(new_sites)
+
+
+def crawl(con, max_companies=None, minutes=None, workers=None):
+    max_companies = int(max_companies or CFG.get("max_companies_per_run", 1500))
+    deadline = time.time() + 60 * float(minutes or CFG.get("minutes_per_run", 10))
+    workers = int(workers or CFG.get("workers", 24))
+    tracked, new_sites = due(con, max_companies)
+    rows = tracked + new_sites[: max(0, max_companies - len(tracked))]
+    random.shuffle(rows)  # mix job boards and websites so no single site's queue blocks the pool
+    rows.sort(key=lambda r: -(r["relevant_ever"] or 0))
+    known_ids = {r["id"] for r in con.execute("SELECT id FROM jobs")}
+    jobs, checked, openings, relevant, errors = [], 0, 0, 0, 0
+    by_key = {r["key"]: r for r in rows}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {}
+        it = iter(rows)
+        for r in it:  # keep at most workers*2 in flight so the deadline can stop new work
+            futures[pool.submit(check, r, known_ids)] = r
+            if len(futures) >= workers * 2:
+                break
+        while futures:
+            for f in as_completed(list(futures)):
+                row = futures.pop(f)
+                res = f.result()
+                fresh = con.execute("SELECT * FROM companies WHERE key=?", (res["key"],)).fetchone() or row
+                n, k = _schedule(con, fresh, res)
+                con.commit()
+                checked += 1
+                openings += n
+                relevant += k
+                errors += res["jobs"] is None and not res.get("found_only")
+                for j in res["jobs"] or []:
+                    if _relevant(j):
+                        jobs.append(j)
+                if time.time() < deadline:
+                    nxt = next(it, None)
+                    if nxt is not None:
+                        futures[pool.submit(check, nxt, known_ids)] = nxt
+                break
+    log.info("careers crawl: %d companies checked (%d due), %d openings, %d in your roles, %d unreadable",
+             checked, len(rows), openings, relevant, errors)
+    from ..db import event, meta_set
+    total = con.execute("SELECT COUNT(*) FROM companies WHERE status IN ('tracked','new')").fetchone()[0]
+    text = (f"Checked the careers pages of {checked} companies ({total} watched): {openings} openings, "
+            f"{relevant} in your roles")
+    meta_set(con, "careers_last", text)
+    if checked:
+        event(con, "found", text)
+    return jobs
+
+
+def fetch_all():
+    """Source entry point for pipeline.discover(): refresh the company list (now and then), then crawl."""
+    con = connect()
+    try:
+        try:
+            discover_companies.refresh(con)
+        except Exception as e:
+            log.warning("company discovery failed: %s", e)
+        return crawl(con)
+    finally:
+        con.close()
+
+
+def summary(con):
+    """Counts for the web app and the report."""
+    q = lambda sql, a=(): con.execute(sql, a).fetchone()[0]
+    by_ats = {r[0] or "?": r[1] for r in con.execute(
+        "SELECT ats, COUNT(*) FROM companies WHERE status='tracked' GROUP BY ats ORDER BY 2 DESC")}
+    by_origin = {r[0] or "?": r[1] for r in con.execute(
+        "SELECT substr(origin,1,CASE WHEN instr(origin,':')>0 THEN instr(origin,':')-1 ELSE length(origin) END), COUNT(*) "
+        "FROM companies GROUP BY 1 ORDER BY 2 DESC")}
+    return {"companies": q("SELECT COUNT(*) FROM companies"),
+            "tracked": q("SELECT COUNT(*) FROM companies WHERE status='tracked'"),
+            "waiting_for_careers_page": q("SELECT COUNT(*) FROM companies WHERE status='new'"),
+            "no_careers_page": q("SELECT COUNT(*) FROM companies WHERE status='no_careers'"),
+            "checked": q("SELECT COUNT(*) FROM companies WHERE last_checked!=''"),
+            "with_india_openings": q("SELECT COUNT(*) FROM companies WHERE india=1"),
+            "with_openings_in_your_roles": q("SELECT COUNT(*) FROM companies WHERE relevant>0"),
+            "by_job_board": by_ats, "by_origin": by_origin}

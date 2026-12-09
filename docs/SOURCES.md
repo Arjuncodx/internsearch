@@ -1,0 +1,93 @@
+# Where InternSearch finds companies and openings
+
+Research done on 9 Dec 2026. Each item was checked live that day.
+
+## The careers-page crawler
+
+Code: `hunter/sources/careers_crawl.py`, `discover_companies.py`, `ats.py` and `polite.py`.
+
+**Each hourly run**
+1. Now and then (weekly), the company list is refreshed from the sources below and saved in the `companies` table of `data/hunter.db`.
+2. For a company known only by its website, its careers page is looked for in this order:
+   - a job-board link on the home page;
+   - a careers or jobs link;
+   - the paths `/careers`, `/jobs`, `/join-us`;
+   - `sitemap.xml`.
+3. Up to 1,500 due companies are checked within 10 minutes, most promising first.
+4. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
+
+**How often a company is re-checked**
+
+| What the last check found | Next check |
+|---|---|
+| Openings in your roles | about 8 h |
+| Openings in India | about 1 day |
+| Only foreign openings | about 6 days |
+| No openings | about 3 days |
+| Error | backs off up to 30 days; stops after 6 errors in a row |
+
+Thousands of companies are covered over a few days.
+
+**Politeness rules**
+- robots.txt is checked before every page or API request.
+- No login, no cookies kept.
+- One request at a time per site, 2 s apart. Shared job-board APIs get 0.5 s.
+- Timeouts of 6 s to connect and 15 s to read. Responses are capped at 4 MB.
+- Careers pages are fetched conditionally (ETag / Last-Modified, plus a content hash), so an unchanged page costs one small request.
+- User-Agent: `InternSearchBot/1.0; personal job search; respects robots.txt`.
+- One broken site never stops a run.
+
+## Job boards (ATS) read
+
+| Board | Link on company sites | Endpoint used | robots.txt |
+|---|---|---|---|
+| Keka Hire | `{slug}.keka.com/careers` | `/careers/api/jobs/default/active`, or `/careers/api/embedjobs/default/active/{id}` for custom-themed portals | allows `/careers` only |
+| Zoho Recruit | `{slug}.zohorecruit.in` / `.com` | `/jobs/Careers` page: job list in the hidden `#jobs` input | allows `/jobs/*` |
+| Freshteam | `{slug}.freshteam.com/jobs` | `/jobs` HTML. The JSON widget is disallowed, so it is not used | allows `/jobs` |
+| Lever | `jobs.lever.co/{slug}` | `api.lever.co/v0/postings/{slug}` | allowed |
+| Greenhouse | `boards.greenhouse.io/{slug}` | `boards-api.greenhouse.io/v1/boards/{slug}/jobs` | allowed |
+| Ashby | `jobs.ashbyhq.com/{slug}` | `api.ashbyhq.com/posting-api/job-board/{slug}` | allowed |
+| Workable | `apply.workable.com/{slug}` | `/api/v3/accounts/{slug}/jobs` | allowed |
+| Recruitee | `{slug}.recruitee.com` | `/api/offers/` | allowed |
+| Breezy | `{slug}.breezy.hr` | `/json` | allowed |
+| Teamtailor | `{slug}.teamtailor.com` | `/jobs.rss` | allowed |
+| Personio | `{slug}.jobs.personio.de` | `/xml` | allowed |
+| BambooHR | `{slug}.bamboohr.com/careers` | `/careers/list` | allowed |
+| Rippling | `ats.rippling.com/{slug}` | `api.rippling.com/platform/api/ats/v1/board/{slug}/jobs` | allowed |
+| Kula and other careers pages | `careers.kula.ai/{slug}`, any `/careers` page | schema.org JobPosting markup, else links that look like single openings. A few new ones are opened for location and details | checked per site |
+
+**Not read, on purpose**
+
+| Platform | Why |
+|---|---|
+| SmartRecruiters API | robots.txt allows only LinkedIn's crawler. It also gave 0 good matches. |
+| Darwinbox | Real company portals sit behind a Cloudflare block and challenge. |
+| Turbohire | robots.txt `Disallow: /` (Googlebot only). |
+| Superset | Campus platform; jobs are behind a student login. |
+| HireQuotient, SpringRecruit | No public job boards. |
+
+**Possible later:** Workday (`/wday/cxs/{tenant}/{site}/jobs`, mostly big companies) and JazzHR (its sitemaps list about 4,400 boards).
+
+## Where companies come from
+
+| Source | Size (Dec 2026) | Notes |
+|---|---|---|
+| `companies.yaml`, `config.yaml` `career_pages` / `careers_crawl.extra_sites` | ~45 | your own lists |
+| YC open data `yc-oss.github.io/api/companies/all.json` | 165 active Indian companies | of 6,414 YC companies |
+| Wikidata query service | ~390 Indian software / IT companies with a website | thin on small firms |
+| GitHub `hemanth/bangalore-startups` `startups.json` | 1,788 Bangalore startups | old list; dead sites are dropped after a check |
+| GitHub `pHequals7/isjb` `data/*.json` | ~490 VC-backed Indian startups (Accel, Peak XV, Lightspeed, Nexus, Bessemer, GC, Blume) | has domains |
+| Common Crawl URL index (`index.commoncrawl.org`) | Nov 2026 snapshot: ~220 Keka, ~100 Freshteam, ~16 + 57 Zoho Recruit boards; plus Lever, Greenhouse, Ashby... | often overloaded (502/504), so it retries, resumes next time and runs weekly |
+
+The discovery sources are machine-readable datasets with documented APIs. They are used as documented: a descriptive User-Agent, one request at a time, and at most weekly. Company websites and job boards are only read where their robots.txt allows.
+
+**Not usable:** Startup India / DPIIT, NASSCOM and the MCA company master data. They have no machine-readable list with websites.
+
+## Indian job sites not read
+
+| Site | Why |
+|---|---|
+| Cutshort, Instahyre, Hirist, Wellfound | robots.txt mostly allows job pages, but their terms forbid scraping or automated access. |
+| Naukri | Its terms page could not be opened (403); Hirist's owner, Info Edge, forbids crawling in its terms. |
+
+Jobs from these sites still arrive through Google Jobs (JSearch) and through job-alert emails. For the alert emails, `GMAIL_APP_PASSWORD` must be set in `.env`.

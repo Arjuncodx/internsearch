@@ -273,3 +273,40 @@ prefer:
 # Startup careers pages (any site). Job postings marked up for Google (schema.org JobPosting) are read
 # from these pages. Add a startup:  - https://example.com/careers
 career_pages: []
+
+# Careers-page crawler (hunter/sources/careers_crawl.py): watches the careers page / job board of thousands of
+# companies. Companies come from companies.yaml, YC (India), Wikidata (Indian IT companies), GitHub startup lists
+# and job boards found in the Common Crawl index (see docs/SOURCES.md). robots.txt is always obeyed; no login.
+careers_crawl:
+  max_companies_per_run: 1500     # companies checked per hourly run (the rest wait their turn)
+  minutes_per_run: 10             # stop starting new checks after this
+  workers: 24                     # sites read in parallel (each site still gets one request at a time)
+  seconds_between_requests_per_site: 2.0
+  seconds_between_requests_per_api: 0.5   # job-board APIs (Lever, Greenhouse, Keka...) that serve many companies
+  max_new_sites_per_run: 300      # websites whose careers page is looked for per run
+  max_pages_per_new_site: 4       # pages tried when looking for a careers page
+  details_per_page: 5             # new openings opened per careers page for location/date/description
+  hours_if_relevant: 8            # re-check soon when a company has openings in your roles
+  hours_if_india: 24
+  hours_if_foreign_only: 144
+  hours_if_empty: 72
+  max_fails: 6                    # unreadable this many times in a row -> stop checking
+  discovery_every_days: 7         # re-read the company lists weekly
+  discovery_minutes: 6
+  commoncrawl_collections: 2      # newest Common Crawl index snapshots read
+  commoncrawl_pages_per_target: 3
+  extra_sites: []                 # any company website: - https://example.com
+  github_lists:                   # raw URLs of public startup lists (markdown or JSON)
+    - https://raw.githubusercontent.com/hemanth/bangalore-startups/master/startups.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/accel.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/peakxv.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/lightspeed.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/nexus.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/bessemer.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/gc.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/blume.json
+
+notify:
+  telegram_new_matches: true      # every new match (score >= min_score) goes to the Telegram group once
+  min_score: 60
+  max_per_message: 15

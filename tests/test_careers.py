@@ -1,0 +1,371 @@
+"""Offline tests for the careers-page crawler (no network: every HTTP call is faked).
+Run:  python -m pytest tests/test_careers.py     or     python tests/test_careers.py"""
+import json
+import os
+import sys
+import tempfile
+
+os.environ["HUNTER_FAKE"] = "1"
+os.environ.setdefault("HUNTER_HOME", tempfile.mkdtemp(prefix="hunter_careers_"))
+os.environ["HUNTER_NOW"] = "2026-12-09T11:00"
+for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GEMINI_API_KEY", "RAPIDAPI_KEY"):
+    os.environ.pop(k, None)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from hunter import pipeline, report  # noqa: E402
+from hunter.common import now_ist  # noqa: E402
+from hunter.db import connect, meta_get  # noqa: E402
+from hunter.sources import ats, careers_crawl, discover_companies as dc, more, polite  # noqa: E402
+
+NOW = now_ist().isoformat()
+
+try:  # under pytest: every test gets the real network function back afterwards
+    import pytest
+
+    @pytest.fixture(autouse=True)
+    def _restore_network():
+        real = polite.request
+        yield
+        polite.request = real
+except ImportError:
+    pass
+
+
+class Resp:
+    def __init__(self, status=200, body="", url="", headers=None):
+        self.status_code, self.url, self.headers = status, url, headers or {}
+        self.text = body if isinstance(body, str) else json.dumps(body)
+        self.content = self.text.encode()
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class FakeWeb:
+    """url -> Resp. Unknown URLs are 404."""
+    def __init__(self, pages):
+        self.pages, self.calls = pages, []
+
+    def __call__(self, method, url, **kw):
+        self.calls.append((method, url, kw.get("etag", "")))
+        for key, val in self.pages.items():
+            if url.split("?")[0].rstrip("/") == key.rstrip("/"):
+                r = val(kw) if callable(val) else val
+                if isinstance(r, Resp):
+                    r.url = r.url or url
+                    return r
+                return Resp(200, r, url)
+        return Resp(404, "", url)
+
+
+_CON = []
+
+
+def fresh_db():
+    """One shared connection with empty tables (a second open connection would hold write locks)."""
+    if not _CON:
+        _CON.append(connect())
+    con = _CON[0]
+    con.commit()
+    for t in ("companies", "jobs", "meta", "events"):
+        con.execute(f"DELETE FROM {t}")
+    con.commit()
+    return con
+
+
+def use(web, monkeypatch=None):
+    polite.request = web
+    return web
+
+
+# ---------------------------------------------------------------- recognising boards and pages
+def test_detect_boards():
+    assert ats.detect("https://jobs.lever.co/cred/abc-123") == ("lever", "cred")
+    assert ats.detect('<script src="https://boards.greenhouse.io/embed/job_board/js?for=razorpay">') == ("greenhouse", "razorpay")
+    assert ats.detect("https://job-boards.greenhouse.io/sarvam") == ("greenhouse", "sarvam")
+    assert ats.detect("https://jobs.ashbyhq.com/sarvam") == ("ashby", "sarvam")
+    assert ats.detect("https://apply.workable.com/acme/j/ABC/") == ("workable", "acme")
+    assert ats.detect("https://acme.recruitee.com/o/ml-intern") == ("recruitee", "acme")
+    assert ats.detect("https://www.lever.co/pricing") == (None, None)
+    assert ats.detect("https://jobs.lever.co/") == (None, None)
+    assert ats.detect("https://loop.keka.com/careers/jobdetails/1") == ("keka", "loop")
+    assert ats.detect("https://acme.zohorecruit.in/jobs/Careers") == ("zoho", "acme")
+    assert ats.detect("https://acme.freshteam.com/jobs") == ("freshteam", "acme")
+    assert ats.detect("https://www.keka.com/careers") == (None, None)
+
+
+def test_hosted_pages():
+    assert ats.hosted_page("https://careers.kula.ai/cashfree?jobs=true") == "https://careers.kula.ai/cashfree"
+    assert ats.hosted_page("https://example.com/careers") == ""
+
+
+def test_html_job_links_keeps_openings_only():
+    page = """<nav><a href="/careers">Careers</a><a href="/blog">Blog</a><a href="/about">About us</a></nav>
+      <a href="/careers/ml-intern-chennai">Machine Learning Intern - Chennai</a>
+      <a href="/careers/senior-backend">Senior Backend Engineer</a>
+      <a href="https://jobs.lever.co/acme/123">Data Analyst Intern</a>
+      <a href="https://twitter.com/acme">Follow our engineers</a>
+      <a href="/careers/view-all">View all</a>"""
+    links = ats.html_job_links(page, "https://acme.in/careers")
+    titles = [t for t, _ in links]
+    assert "Machine Learning Intern - Chennai" in titles
+    assert "Senior Backend Engineer" in titles
+    assert "Data Analyst Intern" in titles
+    assert not any(t in titles for t in ("Careers", "Blog", "About us", "View all", "Follow our engineers"))
+
+
+def test_jsonld_jobposting():
+    page = """<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"JobPosting",
+      "title":"AI Engineer Intern","datePosted":"2026-12-05","description":"<p>LLMs</p>",
+      "hiringOrganization":{"@type":"Organization","name":"Acme AI"},
+      "jobLocation":{"@type":"Place","address":{"addressLocality":"Chennai","addressCountry":"IN"}}}]}</script>"""
+    found = list(ats.jsonld_jobs(page))
+    assert len(found) == 1
+    j = ats.jsonld_to_job(found[0], "https://acme.in/careers", "acme")
+    assert j["title"] == "AI Engineer Intern" and j["company"] == "Acme AI"
+    assert "Chennai" in j["location"] and j["source"] == "careers:page" and j["posted_at"].startswith("2026-12-05")
+
+
+def test_indian_board_readers():
+    keka_jobs = [{"id": "7", "title": "AI/ML Intern", "description": "<p>RAG</p>", "experience": "0 - 1 years",
+                  "jobLocations": [{"city": "Chennai", "state": "TN", "countryName": "India"}],
+                  "publishedOn": "2026-12-08T05:40:05.283Z"}]
+    zoho_list = json.dumps([{"id": "9", "Posting_Title": "Data Analyst Intern", "City": "Coimbatore", "State": "TN",
+                             "Country": "India", "Remote_Job": "False", "Publish": "True", "Job_Description": "SQL"}])
+    import html as _h
+    ft = ('<a href="/jobs/abc/ml-intern" class="heading" data-portal-title="x" data-portal-location="Hyderabad, India" '
+          'data-portal-job-type="2" data-portal-remote-location=false><div class="job-title">ML Intern</div></a>')
+    use(FakeWeb({
+        "https://acme.keka.com/careers/api/jobs/default/active": keka_jobs,
+        "https://custom.keka.com/careers": "fetch('/ats/documents/3c648902-7075-4758-8ad3-c077e36641f4/careerportal/x.html')",
+        "https://custom.keka.com/careers/api/embedjobs/default/active/3c648902-7075-4758-8ad3-c077e36641f4": keka_jobs,
+        "https://acme.zohorecruit.in/jobs/Careers": f'<input type="hidden" id="jobs" value="{_h.escape(zoho_list)}">',
+        "https://acme.freshteam.com/jobs": ft,
+    }))
+    k = ats.read("keka", "acme", "Acme")
+    assert k[0]["title"] == "AI/ML Intern" and k[0]["location"] == "Chennai, TN, India"
+    assert k[0]["url"] == "https://acme.keka.com/careers/jobdetails/7" and k[0]["posted_at"].startswith("2026-12-08")
+    assert ats.read("keka", "custom")[0]["title"] == "AI/ML Intern"  # custom-themed portal
+    z = ats.read("zoho", "acme")
+    assert z[0]["title"] == "Data Analyst Intern" and "Coimbatore" in z[0]["location"]
+    f = ats.read("freshteam", "acme")
+    assert f[0]["title"] == "ML Intern" and f[0]["location"] == "Hyderabad, India"
+    assert f[0]["url"] == "https://acme.freshteam.com/jobs/abc/ml-intern"
+    assert ats.read("keka", "nobody") is None
+
+
+def test_github_lists_json_and_markdown():
+    con = fresh_db()
+    real = dc.requests.get
+    pages = {"https://l/a.json": '{"Acme": "http://acme.in", "Bad": "http://not up yet"}',
+             "https://l/b.json": '{"companies": [{"name": "Zed", "domain": "zed.ai"}]}',
+             "https://l/c.md": "* [Kappa](https://kappa.io) - AI  * [GitHub](https://github.com/x)"}
+    dc.requests.get = lambda url, **kw: Resp(200, pages[url], url)
+    old = dc.CFG.get("github_lists")
+    dc.CFG["github_lists"] = list(pages)
+    try:
+        assert dc.from_github_lists(con) == 3
+    finally:
+        dc.requests.get = real
+        dc.CFG["github_lists"] = old
+    keys = {r[0] for r in con.execute("SELECT key FROM companies")}
+    assert keys == {"site:acme.in", "site:zed.ai", "site:kappa.io"}
+
+
+# ---------------------------------------------------------------- careers page finder
+def test_finder_links_website_to_its_job_board():
+    con = fresh_db()
+    dc.add_site(con, "https://acme.in", "Acme", "test", "Chennai", "India")
+    use(FakeWeb({
+        "https://acme.in": '<a href="/#top">Home</a><a href="/careers">Careers</a>',
+        "https://acme.in/careers": 'Join our team! <iframe src="https://jobs.lever.co/acme"></iframe>',
+    }))
+    row = con.execute("SELECT * FROM companies WHERE key='site:acme.in'").fetchone()
+    assert dc.find_careers(con, row) == "lever board: acme"
+    site = con.execute("SELECT * FROM companies WHERE key='site:acme.in'").fetchone()
+    board = con.execute("SELECT * FROM companies WHERE key='lever:acme'").fetchone()
+    assert site["status"] == "merged" and board["status"] == "tracked"
+    assert board["name"] == "Acme" and board["city"] == "Chennai"
+
+
+def test_finder_does_not_take_home_page_as_careers_page():
+    con = fresh_db()
+    dc.add_site(con, "https://beta.in", "Beta", "test")
+    use(FakeWeb({
+        "https://beta.in": '<a href="/#careers">Careers</a> We are a career platform',
+        "https://beta.in/jobs": "<h1>Current openings</h1><a href='/jobs/data-analyst'>Data Analyst</a>",
+    }))
+    row = con.execute("SELECT * FROM companies WHERE key='site:beta.in'").fetchone()
+    res = dc.find_careers(con, row)
+    assert res == "careers page: https://beta.in/jobs", res
+    assert con.execute("SELECT ats FROM companies WHERE key='site:beta.in'").fetchone()[0] == "page"
+
+
+def test_finder_gives_up_politely():
+    con = fresh_db()
+    dc.add_site(con, "https://gamma.in", "Gamma", "test")
+    web = use(FakeWeb({"https://gamma.in": "<p>We make widgets</p>"}))
+    row = con.execute("SELECT * FROM companies WHERE key='site:gamma.in'").fetchone()
+    assert dc.find_careers(con, row) == "no careers page"
+    assert con.execute("SELECT status FROM companies WHERE key='site:gamma.in'").fetchone()[0] == "no_careers"
+    assert len(web.calls) <= 2 + int(dc.CFG.get("max_pages_per_new_site", 4))  # home + a few guesses + sitemap
+
+
+def test_robots_txt_is_obeyed():
+    real_allowed, real_session = more.allowed, polite._session
+    try:
+        more.allowed = lambda url: False
+        polite._session = lambda: (_ for _ in ()).throw(AssertionError("must not fetch"))
+        assert polite.get("https://blocked.example/careers") is None
+    finally:
+        more.allowed, polite._session = real_allowed, real_session
+
+
+# ---------------------------------------------------------------- crawling
+LEVER_JOBS = [
+    {"text": "Machine Learning Intern", "hostedUrl": "https://jobs.lever.co/acme/1", "createdAt": 1765000000000,
+     "categories": {"location": "Chennai, India"}, "descriptionPlain": "Python, PyTorch", "lists": []},
+    {"text": "Senior Staff Engineer", "hostedUrl": "https://jobs.lever.co/acme/2", "createdAt": 1765000000000,
+     "categories": {"location": "Chennai, India"}, "descriptionPlain": "10 years", "lists": []},
+    {"text": "Data Scientist", "hostedUrl": "https://jobs.lever.co/acme/3", "createdAt": 1765000000000,
+     "categories": {"location": "Berlin, Germany"}, "descriptionPlain": "", "lists": []},
+]
+
+
+def test_crawl_reads_board_and_schedules_next_check():
+    con = fresh_db()
+    dc.add_board(con, "lever", "acme", "Acme", origin="test")
+    use(FakeWeb({"https://api.lever.co/v0/postings/acme": LEVER_JOBS}))
+    jobs = careers_crawl.crawl(con, max_companies=10, minutes=1, workers=2)
+    titles = sorted(j["title"] for j in jobs)
+    assert titles == ["Data Scientist", "Machine Learning Intern"]  # role filter only; location is checked later
+    assert all(j["source"] == "careers:lever" and j["company"] == "Acme" for j in jobs)
+    row = con.execute("SELECT * FROM companies WHERE key='lever:acme'").fetchone()
+    assert row["openings"] == 3 and row["relevant"] == 2 and row["india"] == 1
+    assert row["next_check"] > NOW and row["last_result"].startswith("3 openings")
+    # not due again until next_check
+    assert careers_crawl.crawl(con, max_companies=10, minutes=1, workers=2) == []
+
+
+def test_crawl_backs_off_and_stops_on_dead_boards():
+    con = fresh_db()
+    dc.add_board(con, "lever", "gone", "Gone", origin="test")
+    use(FakeWeb({}))
+    for _ in range(int(careers_crawl.CFG.get("max_fails", 6))):
+        con.execute("UPDATE companies SET next_check='' WHERE key='lever:gone'")
+        careers_crawl.crawl(con, max_companies=10, minutes=1, workers=1)
+    row = con.execute("SELECT * FROM companies WHERE key='lever:gone'").fetchone()
+    assert row["status"] == "dead" and row["fails"] >= 6
+
+
+def test_crawl_survives_a_broken_site():
+    con = fresh_db()
+    dc.add_board(con, "lever", "acme", "Acme", origin="test")
+    dc.add_board(con, "greenhouse", "boom", "Boom", origin="test")
+
+    def explode(kw):
+        raise RuntimeError("site exploded")
+    use(FakeWeb({"https://api.lever.co/v0/postings/acme": LEVER_JOBS,
+                 "https://boards-api.greenhouse.io/v1/boards/boom/jobs": explode}))
+    jobs = careers_crawl.crawl(con, max_companies=10, minutes=1, workers=2)
+    assert len(jobs) == 2
+    assert con.execute("SELECT fails FROM companies WHERE key='greenhouse:boom'").fetchone()[0] == 1
+
+
+def test_careers_page_unchanged_costs_one_request():
+    con = fresh_db()
+    page = "<h1>Open positions</h1><a href='/careers/ai-intern'>AI Engineer Intern</a>"
+    dc.add_company(con, "site:delta.in", "Delta", "https://delta.in", "test", city="Chennai", ats_name="page",
+                   careers_url="https://delta.in/careers")
+    web = use(FakeWeb({"https://delta.in/careers": Resp(200, page, headers={"ETag": '"v1"'}),
+                       "https://delta.in/careers/ai-intern": "<p>Build agents. Stipend 20k.</p>"}))
+    jobs = careers_crawl.crawl(con, max_companies=5, minutes=1, workers=1)
+    assert [j["title"] for j in jobs] == ["AI Engineer Intern"]
+    assert jobs[0]["location"] == "Chennai" and "Stipend 20k" in jobs[0]["description"]
+    con.execute("UPDATE companies SET next_check=''")
+    web.pages["https://delta.in/careers"] = lambda kw: Resp(304 if kw.get("etag") == '"v1"' else 200, page)
+    n = len(web.calls)
+    assert careers_crawl.crawl(con, max_companies=5, minutes=1, workers=1) == []
+    assert len(web.calls) == n + 1 and web.calls[-1][2] == '"v1"'  # conditional request, nothing else
+
+
+# ---------------------------------------------------------------- discovery and notification
+def test_add_site_dedups_by_domain_and_board_links():
+    con = fresh_db()
+    assert dc.add_site(con, "https://www.acme.in/", "Acme", "yc")
+    assert not dc.add_site(con, "http://acme.in", "Acme again", "wikidata")
+    assert dc.add_site(con, "https://jobs.lever.co/zeta", "Zeta", "list")  # a job-board link becomes a board
+    assert con.execute("SELECT status FROM companies WHERE key='lever:zeta'").fetchone()[0] == "tracked"
+
+
+def test_own_lists_import_companies_yaml():
+    con = fresh_db()
+    dc.from_own_lists(con)
+    n = con.execute("SELECT COUNT(*) FROM companies WHERE origin='companies.yaml'").fetchone()[0]
+    assert n > 0
+
+
+def _job(con, jid, score, status="queued", source="careers:lever", found=None):
+    con.execute("""INSERT INTO jobs(id,source,company,title,location,url,description,posted_at,found_at,score,status)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (jid, source, "Acme", f"ML Intern {jid}", "Chennai", f"https://x/{jid}", "d", NOW, found or NOW, score, status))
+    con.commit()
+
+
+def test_new_matches_go_to_telegram_once():
+    con = fresh_db()
+    _job(con, "old1", 90, found="2026-11-01T10:00:00+05:30")
+    sent = []
+    real = report.telegram
+    report.telegram = lambda text: sent.append(text) or True
+    os.environ.update(TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="c")
+    try:
+        assert pipeline.notify_new_matches(con) == 0  # first run: old matches are not announced
+        assert meta_get(con, "notify_started")
+        _job(con, "new1", 85)
+        _job(con, "low1", 30)
+        _job(con, "rej1", 90, status="rejected")
+        _job(con, "web1", 70, source="internshala")
+        assert pipeline.notify_new_matches(con) == 2
+        assert len(sent) == 1 and "new1" in sent[0] and "web1" in sent[0] and "old1" not in sent[0]
+        assert sent[0].index("new1") < sent[0].index("web1")  # careers-page openings first
+        assert "company careers page" in sent[0]
+        assert pipeline.notify_new_matches(con) == 0 and len(sent) == 1
+    finally:
+        report.telegram = real
+        os.environ.pop("TELEGRAM_BOT_TOKEN"), os.environ.pop("TELEGRAM_CHAT_ID")
+
+
+def test_telegram_failure_retries_next_run():
+    con = fresh_db()
+    pipeline.notify_new_matches(con)
+    _job(con, "n2", 80)
+    real = report.telegram
+    os.environ.update(TELEGRAM_BOT_TOKEN="t", TELEGRAM_CHAT_ID="c")
+    try:
+        report.telegram = lambda text: False
+        assert pipeline.notify_new_matches(con) == 0
+        report.telegram = lambda text: True
+        assert pipeline.notify_new_matches(con) == 1
+    finally:
+        report.telegram = real
+        os.environ.pop("TELEGRAM_BOT_TOKEN"), os.environ.pop("TELEGRAM_CHAT_ID")
+
+
+if __name__ == "__main__":
+    real_request = polite.request
+    failed = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print("ok  ", name)
+            except Exception as e:
+                failed += 1
+                import traceback
+                print("FAIL", name, "-", repr(e))
+                traceback.print_exc()
+            finally:
+                polite.request = real_request
+    print(f"\n{failed} failed" if failed else "\nall passed")
+    sys.exit(1 if failed else 0)

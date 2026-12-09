@@ -564,8 +564,10 @@ def blocked(limit: int = 300):
 
 
 SOURCE_LIST = [
-    ("Company career boards", "Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee boards of the startups in companies.yaml", "API"),
-    ("Startup careers pages", "Any site listed under career_pages in config.yaml (Google job markup)", "Web page"),
+    ("Company careers pages", "Thousands of Indian IT companies and startups (YC, Wikidata, GitHub startup lists, companies.yaml, "
+     "and job boards found on Keka, Darwinbox, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable...). Each "
+     "company's careers page or job board is re-checked on a rotating schedule; new openings in your roles go to Telegram",
+     "API / web page (robots.txt obeyed)"),
     ("Unstop", "Internships and fresher jobs (public API)", "API"),
     ("Internshala", "Internship and fresher-job category pages", "Web page"),
     ("Y Combinator", "Jobs at YC startups", "Web page"),
@@ -580,6 +582,22 @@ SOURCE_LIST = [
 @app.get("/api/sources")
 def sources():
     return [{"name": n, "what": w, "how": h} for n, w, h in SOURCE_LIST]
+
+
+@app.get("/api/companies")
+def companies(limit: int = 200):
+    """Watched companies: totals, plus the ones with openings in your roles (most recent first)."""
+    from .sources import careers_crawl
+    con = connect()
+    try:
+        out = careers_crawl.summary(con)
+        out["last_run"] = meta_get(con, "careers_last", "")
+        out["with_openings"] = [dict(r) for r in con.execute(
+            """SELECT name, domain, ats, careers_url, city, last_checked, last_result, relevant FROM companies
+               WHERE relevant>0 ORDER BY last_checked DESC LIMIT ?""", (limit,))]
+        return out
+    finally:
+        con.close()
 
 
 # ---------------------------------------------------------------- documents (private library)

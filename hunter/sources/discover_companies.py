@@ -1,0 +1,399 @@
+"""Find companies to watch, and find each company's careers page.
+
+Where companies come from (all public, machine-readable, no login):
+  companies.yaml / startups.txt   your own lists
+  yc                              Y Combinator companies based in India (yc-oss open data, GitHub Pages)
+  wikidata                        Indian software / IT companies with an official website (Wikidata query service)
+  github lists                    public "Indian startups" lists on GitHub (raw files)
+  commoncrawl:<ats>               company job boards on Keka, Darwinbox, Zoho Recruit, Freshteam, Lever, Greenhouse,
+                                  Ashby, Workable, ... found in the Common Crawl URL index
+Discovery APIs (yc-oss, Wikidata, GitHub, Common Crawl index) are used as their owners document them, with a
+descriptive User-Agent and slow pacing, at most once every few days. Company websites themselves are only read
+where their robots.txt allows (polite.py).
+
+Careers page finder (for companies known only by their website): home page -> careers/jobs link, or a job board
+(ATS) link, or /careers, /jobs ... -> sitemap.xml. The result is stored in the companies table."""
+import json
+import re
+import time
+from urllib.parse import urljoin, urlparse
+
+import requests
+
+from ..common import COMPANIES, CONFIG, ROOT, log, now_ist
+from ..db import meta_get, meta_set
+from . import ats, polite
+
+API_UA = {"User-Agent": "InternSearchBot/1.0 (personal job search; contact via github.com/Arjuncodx/internsearch)"}
+CFG = CONFIG.get("careers_crawl") or {}
+
+
+def domain_of(url):
+    u = (url or "").strip()
+    if not u:
+        return ""
+    if "://" not in u:
+        u = "https://" + u
+    host = urlparse(u).netloc.lower().split(":")[0]
+    return host.removeprefix("www.")
+
+
+def add_company(con, key, name="", website="", origin="", city="", country="", ats_name="", slug="", careers_url=""):
+    """Insert a company if its key is new; fill blanks of a known one. Returns True if new."""
+    dom = domain_of(website)
+    now = now_ist().isoformat()
+    cur = con.execute("""INSERT OR IGNORE INTO companies(key,name,domain,website,origin,city,country,ats,ats_slug,careers_url,
+                         status,added_at,next_check) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (key, name or slug or dom, dom, website, origin, city, country, ats_name, slug,
+                       careers_url or (ats.board_url(ats_name, slug) if ats_name else ""),
+                       "tracked" if ats_name else "new", now, ""))
+    if cur.rowcount:
+        return True
+    con.execute("""UPDATE companies SET name=CASE WHEN COALESCE(name,'') IN ('', ats_slug) AND ?!='' THEN ? ELSE name END,
+                   domain=CASE WHEN COALESCE(domain,'')='' THEN ? ELSE domain END,
+                   website=CASE WHEN COALESCE(website,'')='' THEN ? ELSE website END,
+                   city=CASE WHEN COALESCE(city,'')='' THEN ? ELSE city END,
+                   country=CASE WHEN COALESCE(country,'')='' THEN ? ELSE country END WHERE key=?""",
+                (name, name, dom, website, city, country, key))
+    return False
+
+
+def add_board(con, ats_name, slug, name="", website="", origin="", city="", country=""):
+    if ats_name not in ats.READERS:
+        return False
+    return add_company(con, f"{ats_name}:{slug}", name, website, origin, city, country, ats_name, slug)
+
+
+def add_site(con, website, name="", origin="", city="", country=""):
+    dom = domain_of(website)
+    if not dom or "." not in dom:
+        return False
+    a, s = ats.detect(website)  # the "website" is itself a job board link
+    if a:
+        return add_board(con, a, s, name, "", origin, city, country)
+    if con.execute("SELECT 1 FROM companies WHERE domain=? LIMIT 1", (dom,)).fetchone():
+        return False
+    return add_company(con, f"site:{dom}", name, website if "://" in website else "https://" + website, origin, city, country)
+
+
+# ---------------------------------------------------------------- sources of companies
+def from_own_lists(con):
+    n = 0
+    for board in ("greenhouse", "lever", "ashby", "workable", "recruitee"):
+        for slug in COMPANIES.get(board) or []:
+            n += add_board(con, board, str(slug).lower(), origin="companies.yaml")
+    for page in CONFIG.get("career_pages") or []:
+        dom = domain_of(page)
+        if add_site(con, page, dom, "config.yaml"):
+            con.execute("UPDATE companies SET careers_url=? WHERE key=?", (page, f"site:{dom}"))
+            n += 1
+    for site in (CFG.get("extra_sites") or []) + (COMPANIES.get("websites") or []):
+        n += add_site(con, site, origin="config.yaml")
+    con.commit()
+    return n
+
+
+def from_yc(con):
+    """Y Combinator companies with an Indian location (active, or hiring)."""
+    r = requests.get("https://yc-oss.github.io/api/companies/all.json", headers=API_UA, timeout=90)
+    r.raise_for_status()
+    n = 0
+    for c in r.json():
+        where = f"{c.get('all_locations') or ''} {' '.join(c.get('regions') or [])}"
+        if "india" not in where.lower() or c.get("status") not in ("Active", "Public") or not c.get("website"):
+            continue
+        city = (c.get("all_locations") or "").split(";")[0].split(",")[0].strip()
+        n += add_site(con, c["website"], c.get("name"), "yc", city, "India")
+    con.commit()
+    return n
+
+
+_WD_QUERY = """SELECT DISTINCT ?c ?cLabel ?web ?cityLabel WHERE {
+  ?c wdt:P17 wd:Q668 ; wdt:P856 ?web .
+  { ?c wdt:P452 ?ind . VALUES ?ind { wd:Q880371 wd:Q11661 wd:Q1662542 wd:Q484847 wd:Q11016 wd:Q11660 wd:Q21129801
+                                     wd:Q638608 wd:Q1066186 wd:Q5276143 wd:Q2414479 wd:Q11024 wd:Q1640628 } }
+  UNION { ?c wdt:P31 ?t . VALUES ?t { wd:Q1058914 wd:Q18388277 wd:Q7015130 wd:Q20730955 } }
+  FILTER NOT EXISTS { ?c wdt:P576 ?dissolved }
+  OPTIONAL { ?c wdt:P159 ?city }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}"""
+
+
+def from_wikidata(con):
+    r = requests.get("https://query.wikidata.org/sparql", params={"query": _WD_QUERY},
+                     headers={**API_UA, "Accept": "application/sparql-results+json"}, timeout=120)
+    r.raise_for_status()
+    n = 0
+    for b in r.json()["results"]["bindings"]:
+        g = lambda k: (b.get(k) or {}).get("value", "")
+        n += add_site(con, g("web"), g("cLabel"), "wikidata", g("cityLabel"), "India")
+    con.commit()
+    return n
+
+
+def from_github_lists(con):
+    """Public lists of Indian startups on GitHub (raw markdown/JSON): every external link that looks like a company
+    website. Configure more in careers_crawl.github_lists."""
+    n = 0
+    skip = re.compile(r"github|wikipedia|twitter|x\.com|linkedin|facebook|instagram|youtube|medium\.com|crunchbase|"
+                      r"tracxn|angel\.co|wellfound|google|apple\.com|play\.google|producthunt|ycombinator|"
+                      r"shields\.io|img\.|imgur|notion\.so|bit\.ly|t\.co|yourstory|inc42|economictimes|techcrunch", re.I)
+    for url in CFG.get("github_lists") or []:
+        try:
+            r = requests.get(url, headers=API_UA, timeout=60)
+            if r.status_code != 200:
+                log.info("github list %s -> HTTP %s", url, r.status_code)
+                continue
+        except requests.RequestException as e:
+            log.info("github list %s failed: %s", url, e)
+            continue
+        pairs = []
+        try:  # JSON: {"Name": "https://site"} or {"companies": [{"name", "domain"/"website"}]}
+            data = r.json()
+            if isinstance(data, dict) and all(isinstance(v, str) for v in list(data.values())[:20]):
+                pairs = list(data.items())
+            else:
+                items = data.get("companies", []) if isinstance(data, dict) else data
+                for c in items if isinstance(items, list) else []:
+                    if isinstance(c, dict):
+                        site = c.get("website") or c.get("url") or c.get("homepage") or c.get("domain") or ""
+                        if site and "://" not in site:
+                            site = "https://" + site
+                        pairs.append((c.get("name") or "", site))
+        except ValueError:  # markdown: [Name](https://site)
+            pairs = re.findall(r"\[([^\]]{2,60})\]\((https?://[^)\s]+)\)", r.text)
+        for name, link in pairs:
+            if not link or skip.search(link) or " " in link.strip():
+                continue
+            n += add_site(con, link, re.sub(r"[*_`]", "", name).strip(), "github_list")
+    con.commit()
+    return n
+
+
+# Common Crawl index: every URL it saw under a job-board host -> the board slugs on it.
+CC_TARGETS = {
+    "keka": "*.keka.com", "zoho": "*.zohorecruit.in", "zohocom": "*.zohorecruit.com", "freshteam": "*.freshteam.com",
+    "lever": "jobs.lever.co/*", "greenhouse": "boards.greenhouse.io/*", "greenhouse2": "job-boards.greenhouse.io/*",
+    "ashby": "jobs.ashbyhq.com/*", "workable": "apply.workable.com/*", "recruitee": "*.recruitee.com",
+    "breezy": "*.breezy.hr", "teamtailor": "*.teamtailor.com", "rippling": "ats.rippling.com/*", "bamboohr": "*.bamboohr.com",
+    "personio": "*.jobs.personio.de",
+}
+
+
+def _cc_collections():
+    r = requests.get("https://index.commoncrawl.org/collinfo.json", headers=API_UA, timeout=60)
+    r.raise_for_status()
+    return [c["cdx-api"] for c in r.json()]
+
+
+def from_commoncrawl(con, targets=None, max_pages=None, deadline=None):
+    """Board slugs from the Common Crawl URL index. Slow API: paced, resumable (one target at a time, the
+    newest collections first), stops at `deadline` (time.time() value)."""
+    max_pages = max_pages or int(CFG.get("commoncrawl_pages_per_target", 3))
+    apis = _cc_collections()[: int(CFG.get("commoncrawl_collections", 2))]
+    n = 0
+    for name in targets or CC_TARGETS:
+        pattern = CC_TARGETS[name]
+        board = re.sub(r"\d+$", "", name)  # greenhouse2 -> greenhouse
+        done_key = f"cc_done:{name}"
+        if meta_get(con, done_key) == apis[0]:
+            continue  # already read from the newest collection
+        slugs, answered = set(), False
+        for api in apis:
+            for page in range(max_pages):
+                if deadline and time.time() > deadline:
+                    con.commit()
+                    return n
+                r = None
+                for attempt in range(3):  # the index is often overloaded (502/504): back off and retry
+                    try:
+                        r = requests.get(api, params={"url": pattern, "output": "json", "fl": "url", "page": page},
+                                         headers=API_UA, timeout=180)
+                        if r.status_code in (200, 400, 404):
+                            break
+                    except requests.RequestException as e:
+                        log.info("commoncrawl %s page %d failed: %s", name, page, e)
+                    if deadline and time.time() > deadline:
+                        break
+                    time.sleep(10 * (attempt + 1))
+                if r is None or r.status_code != 200:
+                    break  # no more pages (400 = past the last page) or the index is down
+                answered = True
+                for line in r.text.splitlines():
+                    try:
+                        u = json.loads(line).get("url", "")
+                    except ValueError:
+                        continue
+                    a, s = ats.detect(u, readable=False)
+                    if a == board:
+                        slugs.add(s)
+                time.sleep(2)  # Common Crawl asks for slow, serial use of the index
+        for s in slugs:
+            if board in ats.READERS:
+                n += add_board(con, board, s, origin=f"commoncrawl:{board}")
+            else:  # hosted careers page (Zoho Recruit, Freshteam...): read as a page
+                page = ats.hosted_page(ats.board_url(board, s))
+                if page:
+                    n += add_company(con, f"{board}:{s}", s, "", f"commoncrawl:{board}", ats_name="page",
+                                     careers_url=page)
+        con.commit()
+        if answered:  # index was down: try this one again next time
+            meta_set(con, done_key, apis[0])
+        log.info("commoncrawl %s: %d boards (%d new so far)", name, len(slugs), n)
+    return n
+
+
+COLLECTORS = {"own_lists": from_own_lists, "yc": from_yc, "wikidata": from_wikidata, "github_lists": from_github_lists,
+              "commoncrawl": from_commoncrawl}
+
+
+def refresh(con, force=False, minutes=None):
+    """Run each company source at most every discovery_every_days (force: now). Never raises."""
+    every = float(CFG.get("discovery_every_days", 7)) * 86400
+    deadline = time.time() + 60 * (minutes or float(CFG.get("discovery_minutes", 6)))
+    added = {}
+    for name, fn in COLLECTORS.items():
+        last = meta_get(con, f"discovered:{name}")
+        if not force and name != "own_lists" and last and time.time() - float(last) < every:
+            continue
+        if time.time() > deadline:
+            break
+        try:
+            added[name] = fn(con, deadline=deadline) if name == "commoncrawl" else fn(con)
+            done = name != "commoncrawl" or all(meta_get(con, f"cc_done:{t}") for t in CC_TARGETS)
+            if done:
+                meta_set(con, f"discovered:{name}", time.time())
+        except Exception as e:
+            log.warning("company source %s failed: %s", name, e)
+    if any(added.values()):
+        log.info("companies added: %s", added)
+    return added
+
+
+# ---------------------------------------------------------------- careers page finder
+_CAREER_TEXT = re.compile(r"\b(careers?|jobs?|join (us|our team)|work (with|at) us|we'?re hiring|hiring|openings|"
+                          r"open positions|vacanc(y|ies)|life at|current openings)\b", re.I)
+_CAREER_HREF = re.compile(r"career|jobs?\b|/jobs|join-?us|work-?with-?us|hiring|openings|vacanc|opportunit", re.I)
+_A = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']([^\"'#]+)[\"'][^>]*>([\s\S]{0,300}?)</a>", re.I)
+_GUESS_PATHS = ("/careers", "/jobs", "/careers/", "/join-us", "/career")
+
+
+_STRONG_TEXT = re.compile(r"^\W*(careers?|jobs|join us|join our team|work with us|we'?re hiring|open (positions|roles)|"
+                          r"current openings|openings)\W*$", re.I)
+
+
+def _career_links(page_html, base):
+    host = domain_of(base)
+    found = []
+    for href, inner in _A.findall(page_html or ""):
+        text = re.sub(r"<[^>]+>|\s+", " ", inner).strip()[:80]
+        url = urljoin(base, href.strip().replace("&amp;", "&"))
+        if not url.startswith("http"):
+            continue
+        h = domain_of(url)
+        path = urlparse(url).path
+        same = h == host or h.endswith("." + host) or host.endswith("." + h)
+        if ats.detect(url)[0] or ats.hosted_page(url):
+            found.append((0, url))
+        elif same and path.strip("/") and (_CAREER_HREF.search(path) or _STRONG_TEXT.search(text)):
+            score = 1 if re.search(r"career|jobs", url, re.I) else 2
+            found.append((score, url))
+    found.sort(key=lambda x: x[0])
+    return list(dict.fromkeys(u for _, u in found))
+
+
+def _looks_like_careers(page_html):
+    t = (page_html or "")[:400000].lower()
+    return bool(re.search(r"career|job opening|open position|current opening|we.re hiring|join our team|vacanc", t))
+
+
+def _clean(url):
+    """Drop tracking parameters from a careers URL."""
+    u = urlparse(url.replace("&amp;", "&"))
+    q = "&".join(p for p in u.query.split("&") if p and not p.lower().startswith(("utm_", "ref=", "source=")))
+    return u._replace(query=q, fragment="").geturl()
+
+
+def _board_or_hosted(con, row, text_or_url):
+    """A readable job board or a hosted careers page in this URL / page -> tracked; returns a result or None."""
+    a, s = ats.detect(text_or_url)
+    if a and a in ats.READERS:
+        return _link_board(con, row, a, s)
+    hosted = ats.hosted_page(text_or_url)
+    if hosted:
+        _set(con, row["key"], status="tracked", careers=hosted, ats_name="page", result="hosted careers page", days=0)
+        return "hosted careers page: " + hosted
+    return None
+
+
+def find_careers(con, row):
+    """Find a website's careers page / job board. Updates the row; returns a short result string."""
+    key, site = row["key"], row["website"] or ("https://" + row["domain"])
+    home = polite.get(site)
+    if home is None and site.startswith("https://"):
+        home = polite.get(site.replace("https://", "http://", 1))
+    if home is None:
+        _set(con, key, status="no_careers", result="home page not readable (or robots.txt says no)", days=21)
+        return "home page not readable"
+    base = home.url
+    hit = _board_or_hosted(con, row, home.text)
+    if hit:
+        return hit
+    root = f"{urlparse(base).scheme}://{urlparse(base).netloc}"
+    home_paths = {urlparse(base).path.rstrip("/"), ""}
+    candidates = [u for u in _career_links(home.text, base) if urlparse(u).path.rstrip("/") not in home_paths
+                  or domain_of(u) != domain_of(base)]
+    candidates += [root + p for p in _GUESS_PATHS if root + p not in candidates]
+    tried = 0
+    for url in candidates:
+        hit = _board_or_hosted(con, row, url)
+        if hit:
+            return hit
+        if tried >= int(CFG.get("max_pages_per_new_site", 4)):
+            break
+        tried += 1
+        r = polite.get(url)
+        if r is None or r.status_code != 200 or not _looks_like_careers(r.text):
+            continue
+        hit = _board_or_hosted(con, row, r.text)
+        if hit:
+            return hit
+        _set(con, key, status="tracked", careers=_clean(r.url), ats_name="page", result="careers page found", days=0)
+        return "careers page: " + r.url
+    # last try: the sitemap lists a careers page
+    sm = polite.get(root + "/sitemap.xml")
+    if sm is not None and sm.status_code == 200:
+        locs = re.findall(r"<loc>\s*([^<]+?)\s*</loc>", sm.text[:2_000_000])
+        hit = next((u for u in locs if re.search(r"/(careers?|jobs|join-us|openings)/?$", u, re.I)), None)
+        if hit:
+            _set(con, key, status="tracked", careers=_clean(hit), ats_name="page", result="careers page from sitemap", days=0)
+            return "careers page (sitemap): " + hit
+    _set(con, key, status="no_careers", result="no careers page found", days=30)
+    return "no careers page"
+
+
+def _link_board(con, row, a, s):
+    """The website uses a job board: track the board (one row per board), fold the website row into it."""
+    bkey = f"{a}:{s}"
+    add_company(con, bkey, row["name"], row["website"], row["origin"], row["city"], row["country"], a, s)
+    if bkey != row["key"]:
+        _set(con, row["key"], status="merged", result=f"uses {a} board {s}", days=60, ats_name=a, slug=s,
+             careers=ats.board_url(a, s))
+    con.commit()
+    return f"{a} board: {s}"
+
+
+def _set(con, key, status=None, careers=None, ats_name=None, slug=None, result="", days=1):
+    from datetime import timedelta
+    now = now_ist()
+    sets, args = ["last_result=?", "next_check=?"], [result, (now + timedelta(days=days)).isoformat()]
+    if status:
+        sets.append("status=?"); args.append(status)
+    if careers is not None:
+        sets.append("careers_url=?"); args.append(careers)
+    if ats_name is not None:
+        sets.append("ats=?"); args.append(ats_name)
+    if slug is not None:
+        sets.append("ats_slug=?"); args.append(slug)
+    con.execute(f"UPDATE companies SET {', '.join(sets)} WHERE key=?", (*args, key))
+    con.commit()

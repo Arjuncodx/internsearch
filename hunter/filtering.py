@@ -151,7 +151,7 @@ def academic_ok(text):
 # ---------------------------------------------------------------- labels for the web app
 INTERN = re.compile(r"\bintern(ship)?s?\b|\btrainee\b|\bapprentice", re.I)
 FRESHER = re.compile(r"\b(fresher|graduate|entry[- ]level|junior|associate|new grad|campus|0\s*-\s*[12]\s*(?:years|yrs))\b", re.I)
-BOARD_SOURCES = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee")
+BOARD_SOURCES = ("greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee", "careers:")
 MASS_PORTALS = ("linkedin", "naukri", "indeed", "internshala", "glassdoor", "foundit", "monster", "shine")
 
 

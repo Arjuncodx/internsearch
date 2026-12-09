@@ -84,8 +84,9 @@ Ranking: every job that passes the filters shows at once with a keyword **estima
   locked issue #1, every open website checks it every 20 seconds, and the hourly run stores them in the database
   (`hunter/sync.py`). Applications sent from Gmail Drafts, and ones the Autofill extension sees go through, are marked
   applied by themselves. Writing needs the `SYNC_TOKEN` secret (below); without it marks stay on one computer.
-  The Profile & documents page lives in each browser: use **Use this profile on another computer > Save profile to a
-  file**, send the file privately, and **Load** it on the other computer.
+  The Profile & documents details and your own Q&A are shared the same way (newest edit wins). Uploaded documents stay
+  in each browser: use **Use this profile on another computer > Save profile to a file**, send the file privately,
+  and **Load** it on the other computer.
 - **Everything private is encrypted** with `WEB_PASSWORD` (AES-256): the job database, resume and answers live as
   `state.enc` on the `state` branch, the website data as `data.enc`. The website asks for the password and decrypts in
   your browser. Run logs are kept inside the encrypted state, not on the public Actions page.

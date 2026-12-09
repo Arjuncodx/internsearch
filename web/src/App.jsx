@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, Briefcase, Check, CheckCircle2, ChevronDown, Clock, Copy, Download,
   ExternalLink, EyeOff, FileText, GraduationCap, Info, Lock, Mail, MapPin, MessageSquare, Plus, Puzzle,
-  RefreshCw, Search, Send, Sparkles, Trash2, Upload, Wallet, X, Zap,
+  RefreshCw, Search, Send, Sparkles, Trash2, Upload, User, Wallet, X, Zap,
 } from "lucide-react";
-import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, shared, toB64 } from "./store.js";
+import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, profileSync, shared, toB64 } from "./store.js";
 import JobBoard from "./JobBoard.jsx";
 
 // ================================================================ data
@@ -130,11 +130,42 @@ function useProfile() {
   useEffect(() => { sync(); }, [sync, ext]);
   useEffect(() => { if (ext) askExt({ type: "get" }, "state").then((s) => s && setLearned(s.learned || {})); }, [ext]);
 
+  // shared with everyone using the website: every change goes online 2 seconds after you stop typing
+  const timer = useRef(null);
+  const changed = () => {
+    profileSync.touch();
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => profileSync.push().catch(() => {}), 2000);
+  };
+
   return {
     ready: !!base, base, profile, qa, resume, others, covers, ext, learned,
-    save: (e) => { const n = { ...edits, ...e }; setEdits(n); LS.set("is_profile", n); },
-    reset: (k) => { const n = { ...edits }; delete n[k]; setEdits(n); LS.set("is_profile", n); },
-    setQa: (list) => { setCustom(list); LS.set("is_custom", list); },
+    save: (e) => { const n = { ...edits, ...e }; setEdits(n); LS.set("is_profile", n); changed(); },
+    reset: (k) => { const n = { ...edits }; delete n[k]; setEdits(n); LS.set("is_profile", n); changed(); },
+    setQa: (list) => { setCustom(list); LS.set("is_custom", list); changed(); },
+    // the newest shared profile (from the sync loop in App): take it if it is newer than this computer's
+    fromShared: (r) => {
+      const at = profileSync.at();
+      if (!at) {  // first time on this computer: join what is shared, keep anything only this computer has
+        const mine = LS.get("is_profile", {}), myQa = LS.get("is_custom", null);
+        const p = { ...(r?.profile || {}) };
+        let c = r ? (r.custom ?? null) : myQa, extra = false;
+        for (const [k, v] of Object.entries(mine)) if (String(v ?? "").trim() && !String(p[k] ?? "").trim()) { p[k] = v; extra = true; }
+        if (r && myQa?.length) {
+          const have = new Set((c || []).map((x) => x.q.toLowerCase()));
+          const add = myQa.filter((x) => !have.has(x.q.toLowerCase()));
+          if (add.length) { c = [...(c || []), ...add]; extra = true; }
+        }
+        profileSync.take(p, c, r?.at || 1);
+        setEdits(p); setCustom(c);
+        if (extra || (!r && (Object.keys(mine).length || myQa?.length))) changed();
+        return !!r;
+      }
+      if (!r || (r.at || 0) <= at) return false;
+      profileSync.take(r.profile, r.custom, r.at);
+      setEdits(r.profile || {}); setCustom(r.custom ?? null);
+      return true;
+    },
     addFile: async (f) => { await files.put(f); setDocs(await files.all()); },
     delFile: async (id) => { await files.del(id); setDocs(await files.all()); },
     forget: (key) => askExt({ type: "forget", key }, "state").then((s) => s && setLearned(s.learned || {})),
@@ -156,6 +187,7 @@ function useProfile() {
       if (data.app !== "internsearch-profile") throw new Error("not an InternSearch profile file");
       setEdits(data.profile || {}); LS.set("is_profile", data.profile || {});
       setCustom(data.custom || []); LS.set("is_custom", data.custom || []);
+      changed();
       for (const f of await files.all()) await files.del(f.id);
       for (const f of data.files || []) await files.put(f);
       setDocs(await files.all());
@@ -485,7 +517,7 @@ function Profile({ P, toast }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{missing ? `${missing} common question${missing > 1 ? "s" : ""} still empty` : "Profile complete"}</div>
-          <div className="text-sm text-slate-500">Saved automatically on this device{P.ext ? " and in the Autofill extension" : ""}. Fields marked <span className="chip bg-amber-50 !px-1.5 !py-0 text-[10.5px] text-amber-700">often asked</span> come up in most forms.</div>
+          <div className="text-sm text-slate-500">{shared.canWrite() ? "Saved automatically and shared with everyone using this website" : "Saved automatically on this device"}{P.ext ? " and in the Autofill extension" : ""}. Fields marked <span className="chip bg-amber-50 !px-1.5 !py-0 text-[10.5px] text-amber-700">often asked</span> come up in most forms.</div>
         </div>
         <span className={`chip py-1 ${P.ext ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}><Puzzle className="h-3.5 w-3.5" /> {P.ext ? "Extension connected" : "Extension not installed"}</span>
       </div>
@@ -589,7 +621,9 @@ function ShareProfile({ P, toast }) {
       </button>
       {open && (
         <div className="mt-3 space-y-3 text-sm text-slate-600">
-          <p>This page is saved only in this browser. To fill forms from someone else's computer too:</p>
+          <p>{shared.canWrite()
+            ? "Your details and questions & answers are already shared with everyone using this website. Documents (resume you uploaded here, certificates…) are not: to give them to someone else's computer:"
+            : "This page is saved only in this browser. To fill forms from someone else's computer too:"}</p>
           <ol className="ml-5 list-decimal space-y-1">
             <li>Here, press <b>Save profile to a file</b>.</li>
             <li>Send that file to them directly (WhatsApp, or email to them only). It has personal details: never post it anywhere.</li>
@@ -806,6 +840,8 @@ export default function App() {
   const go = (p) => { setPage(p); location.hash = p; window.scrollTo(0, 0); };
   const closeJob = useCallback(() => setJob(null), []);
   const P = useProfile();
+  const Pref = useRef(P);
+  Pref.current = P;
 
   useEffect(() => {
     api.get("/api/jobs").then(setRawJobs).catch(() => setRawJobs([]));
@@ -839,8 +875,10 @@ export default function App() {
             const n = marks.all();
             if (n[id] && n[id].at === x.at) { n[id].synced = true; LS.set("is_marks", n); pushed = true; }
           }
+        await profileSync.push();  // a profile change that didn't get online before
         const recs = await shared.pull();
         if (stop) return;
+        if (recs) Pref.current.fromShared(profileSync.latest(recs));
         if ((recs && marks.merge(recs, codeToId)) || pushed) reload();
       } catch { /* offline: try again next time */ }
     };

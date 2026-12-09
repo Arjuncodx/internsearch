@@ -142,6 +142,33 @@ export const shared = {
   },
 };
 
+// ---------------------------------------------------------------- shared profile
+// The Profile & documents details and your own Q&A go through the same encrypted issue as the marks, so everyone
+// using the website fills forms with the same profile. Newest edit wins. Documents (files) stay in each browser.
+export const profileSync = {
+  at: () => LS.get("is_profile_at", 0),          // when this computer's profile last changed (0 = never joined)
+  touch: () => { LS.set("is_profile_at", Date.now()); LS.set("is_profile_unsynced", true); },
+  take: (profile, custom, at) => {
+    LS.set("is_profile", profile || {}); LS.set("is_custom", custom ?? null);
+    LS.set("is_profile_at", at || 1); LS.set("is_profile_unsynced", false);
+  },
+  // the newest profile anyone shared: {profile, custom, at} or null
+  latest: (recs) => {
+    let best = null;
+    for (const r of recs || []) if (r.what === "profile" && (!best || (r.at || 0) > (best.at || 0))) best = r;
+    return best;
+  },
+  push: async () => {
+    if (!LS.get("is_profile_unsynced", false) || !shared.canWrite()) return false;
+    const at = profileSync.at();
+    const rec = { what: "profile", profile: LS.get("is_profile", {}), custom: LS.get("is_custom", null), at };
+    if (JSON.stringify(rec).length > 40000) return false;  // a GitHub comment holds ~65 KB once encrypted
+    const ok = await shared.push(rec);
+    if (ok && profileSync.at() === at) LS.set("is_profile_unsynced", false);
+    return ok;
+  },
+};
+
 // ---------------------------------------------------------------- the extension
 export const extVersion = () => document.documentElement.dataset.internsearchExt || "";
 export const postExt = (msg) => window.postMessage({ source: "internsearch", ...msg }, location.origin);

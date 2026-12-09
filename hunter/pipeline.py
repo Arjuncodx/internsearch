@@ -566,6 +566,8 @@ def apply_shared(con):
         return 0
     n = 0
     for r in recs:
+        if r["what"] not in ("applied", "skipped", "answered"):
+            continue  # e.g. "profile": the shared Profile page, used only by the website
         tag = f"sync:{r['_cid']}:{r.get('id') or r.get('code')}:{r['what']}"
         if meta_get(con, tag):
             continue

@@ -79,13 +79,13 @@ Ranking: every job that passes the filters shows at once with a keyword **estima
 - **Nothing is sent to companies.** Each application is saved in your **Gmail Drafts** (email + resume attached).
   Open it from the website (**Review & send in Gmail**), change anything, press Send. Delete the draft to skip.
   The next run sees what you sent or deleted.
-- **Needs info / I applied / Skip**: the website's buttons open an email to yourself with a short line
-  (`AB12CD-1: 15000 per month`, `APPLIED AB12CD`, `SKIP AB12CD`). Replying to a report email with those lines works too.
-- **Two people applying**: both use the GitHub website, so you see the same jobs and the same Applied list (it updates
-  at the next hourly run). For the helper's **Sync** emails to count, put their Gmail address in the `SYNC_FROM` secret
-  (comma-separated for more than one). The Profile & documents page lives in each browser: use
-  **Use this profile on another computer > Save profile to a file**, send the file privately, and **Load** it on the
-  other computer.
+- **Several people, one website**: everyone opens the same GitHub website, so you all see the same jobs. **I applied**,
+  **Not interested** and answers to questions are shared at once: each one is saved as an encrypted comment on the
+  locked issue #1, every open website checks it every 20 seconds, and the hourly run stores them in the database
+  (`hunter/sync.py`). Applications sent from Gmail Drafts, and ones the Autofill extension sees go through, are marked
+  applied by themselves. Writing needs the `SYNC_TOKEN` secret (below); without it marks stay on one computer.
+  The Profile & documents page lives in each browser: use **Use this profile on another computer > Save profile to a
+  file**, send the file privately, and **Load** it on the other computer.
 - **Everything private is encrypted** with `WEB_PASSWORD` (AES-256): the job database, resume and answers live as
   `state.enc` on the `state` branch, the website data as `data.enc`. The website asks for the password and decrypts in
   your browser. Run logs are kept inside the encrypted state, not on the public Actions page.
@@ -94,7 +94,10 @@ Setup once:
 1. Put `WEB_PASSWORD=` (a long password, 10+ characters) in `.env`, then run `python -m hunter cloud-push`
    (uploads your current data + resume, encrypted). Run it again whenever you change your resume.
 2. GitHub > Settings > Secrets and variables > Actions: add `WEB_PASSWORD`, `GEMINI_API_KEY`, `GMAIL_APP_PASSWORD`
-   (optional `GROQ_API_KEY`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `SYNC_FROM` for a helper's Gmail).
+   and `SYNC_TOKEN` (optional `GROQ_API_KEY`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`).
+   `SYNC_TOKEN`: github.com > Settings > Developer settings > Fine-grained tokens > Generate: Repository access
+   **Only select repositories: internsearch**, Permissions **Issues: Read and write**, nothing else. It travels only
+   inside the encrypted website data, and can do nothing but write comments on this repo's issues.
 3. GitHub > Settings > Pages > Source: **GitHub Actions**.
 4. Actions > hourly > Run workflow (first run). After that it runs by itself every hour.
 Don't run `start.bat` at the same time, or both copies would prepare the same applications.

@@ -844,13 +844,14 @@ def daily_report(con, force=False):
     emails = rcfg.get("email", True)  # report.email: false = no update / summary emails; everything is on the website
     last = meta_get(con, "last_update_at") or now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     upd = report.build_update(con, last)
-    if upd and emails:
-        try:
-            if mailer.send_self(upd["subject"], upd["text"], upd["html"]):
-                event(con, "report", f"Update emailed to {rcfg.get('email_to')}: {upd['subject']}")
-        except Exception as e:
-            log.warning("update email failed: %s", e)
-        report.telegram(upd["text"])
+    if upd:
+        if emails:
+            try:
+                if mailer.send_self(upd["subject"], upd["text"], upd["html"]):
+                    event(con, "report", f"Update emailed to {rcfg.get('email_to')}: {upd['subject']}")
+            except Exception as e:
+                log.warning("update email failed: %s", e)
+        report.telegram(upd["text"])  # the Telegram group (if set up) gets every update, email or not
     meta_set(con, "last_update_at", now.isoformat())
 
     summary_hour = rcfg.get("daily_summary_hour", CONFIG.get("report_hour", 21))

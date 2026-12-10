@@ -129,7 +129,7 @@ def check(row, known_ids):
     out = {"key": row["key"], "jobs": None, "note": "", "etag": row["etag"], "lm": row["last_modified"],
            "hash": row["page_hash"], "switch": None}
     try:
-        if row["status"] == "new":  # website only: find its careers page first
+        if row["status"] in ("new", "no_careers"):  # website only: find its careers page first
             res = discover_companies.find_careers(_con(), row)
             out["note"] = res
             fresh = _con().execute("SELECT * FROM companies WHERE key=?", (row["key"],)).fetchone()
@@ -207,8 +207,10 @@ def due(con, limit):
     tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
                              ORDER BY relevant_ever DESC, india DESC, (last_checked='') DESC, next_check LIMIT ?""",
                           (now, limit)).fetchall()
-    new_sites = con.execute("""SELECT * FROM companies WHERE status='new' ORDER BY added_at LIMIT ?""",
-                            (int(CFG.get("max_new_sites_per_run", 300)),)).fetchall()
+    # websites without a known careers page: new ones first, then ones whose last search failed long enough ago
+    new_sites = con.execute("""SELECT * FROM companies WHERE status='new' OR (status='no_careers' AND next_check<=?)
+                               ORDER BY status='no_careers', added_at LIMIT ?""",
+                            (now, int(CFG.get("max_new_sites_per_run", 300)))).fetchall()
     return list(tracked), list(new_sites)
 
 

@@ -300,7 +300,8 @@ _CAREER_TEXT = re.compile(r"\b(careers?|jobs?|join (us|our team)|work (with|at) 
                           r"open positions|vacanc(y|ies)|life at|current openings)\b", re.I)
 _CAREER_HREF = re.compile(r"career|jobs?\b|/jobs|join-?us|work-?with-?us|hiring|openings|vacanc|opportunit", re.I)
 _A = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']([^\"'#]+)[\"'][^>]*>([\s\S]{0,300}?)</a>", re.I)
-_GUESS_PATHS = ("/careers", "/jobs", "/careers/", "/join-us", "/career")
+_GUESS_PATHS = ("/careers", "/jobs", "/career", "/join-us", "/careers.html", "/company/careers", "/about/careers",
+                "/work-with-us", "/join", "/hiring", "/opportunities", "/about-us/careers")
 
 
 _STRONG_TEXT = re.compile(r"^\W*(careers?|jobs|join us|join our team|work with us|we'?re hiring|open (positions|roles)|"
@@ -357,8 +358,19 @@ def find_careers(con, row):
     home = polite.get(site)
     if home is None and site.startswith("https://"):
         home = polite.get(site.replace("https://", "http://", 1))
+    dom = domain_of(site)
     if home is None:
-        _set(con, key, status="no_careers", result="home page not readable (or robots.txt says no)", days=21)
+        # Home page blocked or broken: the careers page often still works (careers.acme.com, acme.com/careers).
+        for url in (f"https://careers.{dom}/", f"https://{dom}/careers", f"https://jobs.{dom}/"):
+            r = polite.get(url)
+            if r is None or r.status_code != 200 or not _looks_like_careers(r.text):
+                continue
+            hit = _board_or_hosted(con, row, r.text)
+            if hit:
+                return hit
+            _set(con, key, status="tracked", careers=_clean(r.url), ats_name="page", result="careers page found", days=0)
+            return "careers page: " + r.url
+        _set(con, key, status="no_careers", result="home page not readable (or robots.txt says no)", days=45)
         return "home page not readable"
     base = home.url
     hit = _board_or_hosted(con, row, home.text)
@@ -369,6 +381,7 @@ def find_careers(con, row):
     candidates = [u for u in _career_links(home.text, base) if urlparse(u).path.rstrip("/") not in home_paths
                   or domain_of(u) != domain_of(base)]
     candidates += [root + p for p in _GUESS_PATHS if root + p not in candidates]
+    candidates += [u for u in (f"https://careers.{domain_of(base)}/", f"https://jobs.{domain_of(base)}/") if u not in candidates]
     tried = 0
     for url in candidates:
         hit = _board_or_hosted(con, row, url)

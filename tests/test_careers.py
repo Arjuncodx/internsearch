@@ -211,6 +211,26 @@ def test_finder_gives_up_politely():
     assert len(web.calls) <= 2 + int(dc.CFG.get("max_pages_per_new_site", 4))  # home + a few guesses + sitemap
 
 
+def test_finder_tries_careers_subdomain_when_home_page_is_blocked():
+    con = fresh_db()
+    dc.add_site(con, "https://delta.in", "Delta", "test")
+    use(FakeWeb({"https://careers.delta.in/": "<h1>Careers at Delta</h1><a href='/jobs/ml-intern'>ML Intern</a>"}))
+    row = con.execute("SELECT * FROM companies WHERE key='site:delta.in'").fetchone()
+    assert dc.find_careers(con, row).startswith("careers page: https://careers.delta.in")
+    assert con.execute("SELECT status FROM companies WHERE key='site:delta.in'").fetchone()[0] == "tracked"
+
+
+def test_sites_without_careers_page_are_tried_again_later():
+    con = fresh_db()
+    dc.add_site(con, "https://eps.in", "Eps", "test")
+    con.execute("UPDATE companies SET status='no_careers', next_check='2026-01-01T00:00:00+05:30' WHERE key='site:eps.in'")
+    con.execute("INSERT INTO companies (key, name, website, domain, status, next_check) "
+                "VALUES ('site:zeta.in', 'Zeta', 'https://zeta.in', 'zeta.in', 'no_careers', '2099-01-01T00:00:00+05:30')")
+    con.commit()
+    _, sites = careers_crawl.due(con, 10)
+    assert [r["key"] for r in sites] == ["site:eps.in"]  # its wait is over; zeta's is not
+
+
 def test_robots_txt_is_obeyed():
     real_allowed, real_session = more.allowed, polite._session
     try:

@@ -129,6 +129,29 @@ Don't run `start.bat` at the same time, or both copies would prepare the same ap
 **Find jobs** (one list with all filters) · **To do** (1 emails to HR ready to send, 2 questions, 3 forms started but not
 submitted) · **Applied** (only confirmed applications, with replies) · **Profile & documents** · **Autofill** (install guide).
 
+**Companies** — every company with open roles on its own careers page or job board, and every one of those roles
+(not only the ones that look like yours), with a match score for your resume:
+- *For you*: strong matches open to freshers, new this week, companies hiring for you, roles that closed. Only companies
+  the company check confirmed as real employers.
+- *Companies*: filter by location, size, industry; sort by matches, open roles, new roles, last checked. A company page
+  shows its careers link, check status, every opening (department, location, experience, skills, match) and recently closed roles.
+- Openings are stored with first seen / last seen / closed dates (`hunter/openings.py`). A role missing from the
+  company's page is marked closed; a role not re-seen for 3 days is labelled "not re-verified".
+- Industry and size are AI estimates from the home page, shown only when given, never guessed by the website.
+
+**Match score** (`hunter/matching.py`) is rules, not an AI number: skills 50 (required skills from a fixed vocabulary
+you have; nice-to-have count half), role 25, experience 15, location 5, education 5. Hard limits: a senior title
+(Senior, Lead, Manager, Director…) or 2+ years asked → at most 45; on-site abroad, or remote tied to another country → at most 50;
+under 30% of the asked skills → at most 59. Bands: 90+ Excellent, 75+ Strong, 60+ Potential, else Low. Every score
+shows its parts, the skills you have and miss, and what to do.
+
+**Resume profile** (Profile page): built from `profile/master.yaml`; upload a PDF or DOCX to rebuild it (skills the
+AI names are kept only if they appear in the resume text), then edit skills, roles, cities, work style. Saved in
+`data/candidate.json`; `master.yaml` is never changed.
+
+**Notifications** (bell): each new Strong or Excellent match from a checked employer, once, with why it matches;
+mark read, saved, applied or remove.
+
 ## Privacy
 This GitHub repository is **public**. `.env`, `data/`, `out/`, `vault/` (documents + application folders), `profile/resumes/`
 and `profile/answers.yaml` are git-ignored and never leave your computer. `profile/master.yaml` (name, email, phone, links) is in

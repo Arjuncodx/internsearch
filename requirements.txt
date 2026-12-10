@@ -9,3 +9,4 @@ python-multipart
 cryptography>=42
 httpx
 python-jobspy>=1.5
+pypdf>=4.0

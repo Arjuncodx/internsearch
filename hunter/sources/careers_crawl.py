@@ -242,6 +242,11 @@ def _schedule(con, row, res):
                    relevant_ever=MAX(relevant_ever, ?), india=?, etag=?, last_modified=?, page_hash=? WHERE key=?""",
                 (now.isoformat(), (now + timedelta(hours=hours)).isoformat(), result, openings, relevant, relevant,
                  1 if india else 0, res["etag"] or "", res["lm"] or "", res["hash"] or "", res["key"]))
+    try:  # every opening (not only your roles), for the company view; new / closed tracking
+        from .. import openings as _openings
+        _openings.record(con, res["key"], row["name"] or "", jobs, unchanged=unchanged)
+    except Exception as e:
+        log.warning("recording openings of %s failed: %s", res["key"], e)
     if res.get("switch"):
         a, s = res["switch"]
         discover_companies._link_board(con, row, a, s)

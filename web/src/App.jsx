@@ -8,6 +8,7 @@ import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, m
 import Find from "./Find.jsx";
 import { Facts, HowLine, JobRow, KIND, Logo, MainButton, Match, daysOld, isRemote, placeOf, stage } from "./jobui.jsx";
 import CareersBoard, { fromCareers } from "./CareersBoard.jsx";
+import Companies, { NotificationBell, ResumeProfile } from "./Intel.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
@@ -499,6 +500,7 @@ function Profile({ P, toast }) {
   return (
     <div className="fade space-y-6">
       <PageHead title="Profile & documents" sub="Everything application forms ask for, in one place. Filled from your resume; change anything here. Autofill uses it on every form." />
+      <ResumeProfile api={api} isStatic={STATIC} toast={toast} />
       <div className="card flex flex-wrap items-center gap-4 p-5">
         <div className="relative grid h-14 w-14 place-items-center rounded-full" style={{ background: `conic-gradient(#4f46e5 ${pct * 3.6}deg, #e2e8f0 0)` }}>
           <div className="grid h-11 w-11 place-items-center rounded-full bg-white text-sm font-bold">{pct}%</div>
@@ -928,6 +930,7 @@ export default function App() {
     ["home", "Home"],
     ["find", "Find jobs", openJobs.length],
     ["todo", "To do", todoN],
+    ["companies", "Companies"],
     ["careers", "Careers pages", (jobs || []).filter((r) => fromCareers(r) && stage(r, opened[r.id]) !== "applied").length],
     ["applied", "Applied", (jobs || []).filter((r) => stage(r) === "applied").length],
     ["profile", "Profile"],
@@ -952,12 +955,14 @@ export default function App() {
             ))}
           </nav>
           <div className="flex items-center gap-2 lg:w-48 lg:justify-end">
+            <NotificationBell api={api} isStatic={STATIC} />
             {!STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Search for new jobs now" disabled={running} onClick={run}><RefreshCw className={`h-[18px] w-[18px] ${running ? "animate-spin" : ""}`} /></button>}
             {STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Lock" onClick={() => { localStorage.removeItem("is_key"); location.reload(); }}><Lock className="h-[18px] w-[18px]" /></button>}
           </div>
         </header>
         <StatusLine ov={ov} running={running} />
         <main className="min-h-[70vh] px-4 py-6 md:px-6">
+          {page === "companies" && <Companies api={api} act={act} opened={opened} go={go} />}
           {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />}
           <div className="mx-auto max-w-5xl md:px-2">
             {page === "home" && <Home jobs={jobs} ov={ov} stats={stats} P={P} act={act} go={go} opened={opened} pending={pending} />}

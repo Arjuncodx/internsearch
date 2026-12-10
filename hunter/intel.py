@@ -1,0 +1,206 @@
+"""Company directory, every opening with its match score, and in-app notifications (for the website).
+
+Openings come from the openings table (every opening the careers crawler saw, see openings.py) plus the
+careers-page jobs already in the jobs table (so the directory works before the crawler has re-read a company).
+Match scores (matching.py) are cached per opening and recomputed when your profile changes.
+Companies judged course sellers, certificate-internship providers or staffing agencies (company_check) never appear."""
+import json
+from datetime import datetime, timedelta
+
+from . import candidate, company_check, matching, openings
+from .common import now_ist
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS match_cache (id TEXT PRIMARY KEY, version TEXT, score INTEGER, data TEXT);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT UNIQUE, company TEXT, title TEXT, score INTEGER, band TEXT,
+  experience TEXT, why TEXT, url TEXT, location TEXT, discovered_at TEXT, created_at TEXT,
+  state TEXT DEFAULT 'new'                      -- new | read | saved | applied | dismissed
+);
+"""
+JOB_OPEN = ("new", "scored", "queued", "ready", "manual", "approval", "needs_info")
+BAD = ("course_seller", "certificate_internship", "staffing_agency")
+NOTIFY_MIN = 75   # Strong or Excellent
+
+
+def setup(con):
+    con.executescript(SCHEMA)
+    openings.setup(con)
+    company_check.setup(con)
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(company_verdicts)")}
+    for c in ("industry", "size"):
+        if c not in cols:
+            con.execute(f"ALTER TABLE company_verdicts ADD COLUMN {c} TEXT DEFAULT ''")
+
+
+def _verdicts(con):
+    return {r["key"]: dict(r) for r in con.execute("SELECT * FROM company_verdicts")}
+
+
+def scores(con, rows, profile=None, ver=None):
+    """{id: match dict} for rows (dicts with id, title, description, location, work_mode, kind); cached."""
+    profile = profile or candidate.load()
+    ver = ver or candidate.version()
+    ids = [r["id"] for r in rows]
+    cached = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for c in con.execute(f"SELECT id, version, data FROM match_cache WHERE id IN ({','.join('?' * len(part))})", part):
+            if c["version"] == ver:
+                cached[c["id"]] = json.loads(c["data"])
+    for r in rows:
+        if r["id"] not in cached:
+            m = matching.match(r, profile)
+            cached[r["id"]] = m
+            con.execute("INSERT OR REPLACE INTO match_cache VALUES (?,?,?,?)", (r["id"], ver, m["score"], json.dumps(m)))
+    con.commit()
+    return cached
+
+
+def _all_openings(con):
+    """Open openings (openings table) + open careers-page jobs not in it yet. Dicts with company_key."""
+    rows = {r["id"]: dict(r) for r in con.execute("SELECT * FROM openings WHERE closed_at=''")}
+    # careers-page jobs: link them to their company row by name
+    keys = {}
+    for c in con.execute("SELECT key, lower(name) n FROM companies WHERE status='tracked'"):
+        keys.setdefault(c["n"], c["key"])
+    for j in con.execute(f"""SELECT id, company, title, location, url, description, work_mode, kind, posted_at, found_at
+                             FROM jobs WHERE source LIKE 'careers:%' AND status IN ({','.join('?' * len(JOB_OPEN))})""", JOB_OPEN):
+        if j["id"] in rows:
+            continue
+        k = keys.get((j["company"] or "").lower())
+        if k:
+            d = dict(j)
+            d.update(company_key=k, department="", first_seen=j["found_at"], last_seen=j["found_at"], closed_at="")
+            rows[j["id"]] = d
+    return list(rows.values())
+
+
+def _region(city, country, india):
+    from .common import CONFIG
+    words = [w.lower() for w in CONFIG["locations"]["south_india_words"]]
+    c = (city or "").lower()
+    if c and any(w in c for w in words):
+        return "south"
+    return "india" if (country or "").lower() == "india" or india else "other"
+
+
+def _bad_name(name):
+    from . import filtering
+    clean = filtering._REAL_LEARNING.sub("", name or "")
+    return bool(filtering.STAFFING_BRANDS.search(name or "") or filtering.COURSE_COMPANY.search(clean))
+
+
+def directory(con):
+    """Companies with openings: {companies: [...], openings: [...], profile_version, generated_at}."""
+    setup(con)
+    prof, ver = candidate.load(), candidate.version()
+    verdicts = _verdicts(con)
+    ops = _all_openings(con)
+    for o in ops:
+        o["kind"] = o.get("kind") or ""
+    sc = scores(con, ops, prof, ver)
+    week = (now_ist() - timedelta(days=7)).isoformat()
+    by_co = {}
+    for o in ops:
+        by_co.setdefault(o["company_key"], []).append(o)
+    companies, out_ops = [], []
+    rows = con.execute("""SELECT key, name, domain, website, origin, city, country, careers_url, ats, status, last_checked,
+                                 next_check, last_result, openings, relevant, india, fails FROM companies
+                          WHERE status='tracked' AND (openings > 0 OR key IN (SELECT DISTINCT company_key FROM openings
+                                                                             WHERE closed_at=''))""").fetchall()
+    names = {r["key"]: r["name"] for r in rows}
+    for r in rows:
+        v = verdicts.get(company_check.key(r["name"] or ""))
+        if v and v["verdict"] in BAD:
+            continue  # course seller / certificate mill / staffing agency: never shown
+        if _bad_name(r["name"] or r["domain"] or ""):
+            continue
+        mine = by_co.get(r["key"], [])
+        ms = [sc[o["id"]]["score"] for o in mine]
+        companies.append({
+            "key": r["key"], "name": r["name"] or r["domain"] or r["key"], "domain": r["domain"], "website": r["website"],
+            "city": r["city"], "region": _region(r["city"], r["country"], r["india"]), "careers_url": r["careers_url"],
+            "board": r["ats"], "source": r["origin"], "last_checked": r["last_checked"], "next_check": r["next_check"],
+            "last_result": r["last_result"], "fails": r["fails"],
+            "openings": max(r["openings"] or 0, len(mine)), "stored": len(mine),
+            "matches": sum(1 for s in ms if s >= 60), "strong": sum(1 for s in ms if s >= 75), "best": max(ms) if ms else 0,
+            "new_week": sum(1 for o in mine if (o.get("first_seen") or "") >= week),
+            "verified": v["verdict"] if v else "", "verify_reason": v["reason"] if v else "",
+            "industry": (v or {}).get("industry") or "", "size": (v or {}).get("size") or "",
+        })
+        for o in mine:
+            m = sc[o["id"]]
+            out_ops.append({
+                "id": o["id"], "company_key": r["key"], "company": names.get(r["key"]) or o.get("company"), "title": o["title"],
+                "location": o["location"], "url": o["url"], "department": o.get("department") or "", "work_mode": o.get("work_mode") or "",
+                "kind": o.get("kind") or "", "posted_at": o.get("posted_at") or "", "first_seen": o.get("first_seen") or "",
+                "last_seen": o.get("last_seen") or "", "score": m["score"], "band": m["band"], "parts": m["parts"],
+                "matched": m["matched"], "missing": m["missing"], "preferred_matched": m["preferred_matched"],
+                "exp_ok": m["exp_ok"], "verdict": m["verdict"], "advice": m["advice"],
+            })
+    closed = [dict(r) for r in con.execute("""SELECT id, company_key, company, title, closed_at FROM openings
+                                              WHERE closed_at >= ? ORDER BY closed_at DESC LIMIT 100""",
+                                           ((now_ist() - timedelta(days=14)).isoformat(),))]
+    return {"companies": companies, "openings": out_ops, "closed": closed, "profile_version": ver,
+            "generated_at": now_ist().isoformat()}
+
+
+def opening_detail(con, oid):
+    setup(con)
+    r = con.execute("SELECT * FROM openings WHERE id=?", (oid,)).fetchone()
+    if not r:
+        r = con.execute("SELECT id, company, title, location, url, description, work_mode, kind, posted_at FROM jobs WHERE id=?",
+                        (oid,)).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    d["kind"] = d.get("kind") or ""
+    d["match"] = scores(con, [d])[oid]
+    return d
+
+
+# ---------------------------------------------------------------- notifications
+def make_notifications(con):
+    """New in-app notifications: open jobs from checked employers that match your profile Strong or better and are
+    open to freshers. Each job is announced once. Returns how many were added."""
+    setup(con)
+    ok = company_check.shown(con)
+    known = {r["job_id"] for r in con.execute("SELECT job_id FROM notifications")}
+    rows = [dict(r) for r in con.execute(f"""SELECT id, company, title, location, url, description, work_mode, kind,
+                                                    found_at, reason, score AS ai FROM jobs
+                                             WHERE status IN ({','.join('?' * len(JOB_OPEN))})
+                                             AND COALESCE(user_status,'') NOT IN ('hidden','applied')""", JOB_OPEN)]
+    rows = [r for r in rows if r["id"] not in known and company_check.key(r["company"]) in ok and not _bad_name(r["company"])]
+    sc = scores(con, rows)
+    n = 0
+    for r in rows:
+        m = sc[r["id"]]
+        if m["score"] < NOTIFY_MIN or not m["exp_ok"]:
+            continue
+        why = (f"You have {', '.join(m['matched'][:4])}" if m["matched"] else m["parts"]["role"][2].capitalize())
+        if m["missing"]:
+            why += f"; it also asks for {', '.join(m['missing'][:3])}"
+        con.execute("""INSERT OR IGNORE INTO notifications (job_id, company, title, score, band, experience, why, url, location,
+                       discovered_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (r["id"], r["company"], r["title"], m["score"], m["band"], m["parts"]["experience"][2], why, r["url"],
+                     r["location"], r["found_at"], now_ist().isoformat()))
+        n += 1
+    con.commit()
+    return n
+
+
+def notifications(con, limit=200):
+    setup(con)
+    return [dict(r) for r in con.execute("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def set_state(con, nid, state):
+    if state not in ("new", "read", "saved", "applied", "dismissed"):
+        raise ValueError("unknown state")
+    setup(con)
+    if nid == "all":
+        con.execute("UPDATE notifications SET state='read' WHERE state='new'")
+    else:
+        con.execute("UPDATE notifications SET state=? WHERE id=?", (state, int(nid)))
+    con.commit()

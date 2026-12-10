@@ -150,6 +150,11 @@ COURSE_COMPANY = re.compile(
     r"careers?|placements?|internships?|interns|mentors?|mentorship|campus|talent\s*(?:hub|hunt|bridge|xplore|explore|corner|zone|sprint|edge|acquisition|search|scout|ship|pro|solutions?)|"
     r"hr\s*(?:solutions?|consult\w*|services)|human\s+resources?|outsourcing\s+services|"
     r"job\s*(?:hub|point|guru|seekers?)|jobs|hiring\s*(?:hub|point)|recruit\w*|staffing|manpower|consultancy\s+services)\b", re.I)
+# Well-known staffing / recruitment firms: they post roles for clients, not their own.
+STAFFING_BRANDS = re.compile(
+    r"\b(randstad|adecco|manpowergroup|teamlease|quess|ciel\s*hr|kelly\s*services|allegis|teksystems|hays|michael\s*page|"
+    r"robert\s*half|careernet|abc\s*consultants|xpheno|mafoi|ma\s*foi|kforce|insight\s*global|aerotek|collabera|"
+    r"randstad\s*india|people\s*prime|peopleprime|innovsource|genius\s*consultants|tekpillar|stafftrain)\b", re.I)
 _REAL_LEARNING = re.compile(r"\b(machine|deep|reinforcement|federated)\s+learning\b", re.I)
 NGO = re.compile(r"\b(foundation|trust|ngo|charitable|welfare|society|sansthan|samiti|seva|mission)\b", re.I)
 # A "program" for "participants" with a curriculum, batches and seats is a course, whatever its title says.

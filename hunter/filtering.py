@@ -59,18 +59,23 @@ def level_ok(title):
 SOUTH_CODES = re.compile(r"(?:^|[\s,(])(TN|KA|KL|TS|TG|AP|PY)(?:$|[\s,)])")  # Indeed India writes states as codes: "TN, India"
 
 
+def _has(loc, words):
+    """Whole-word match: "india" must not match "Indiana"."""
+    return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", loc) for w in words)
+
+
 def region(location):
     loc = (location or "").lower()
     lc = CONFIG["locations"]
-    if SOUTH_CODES.search(location or "") and not any(w in loc for w in lc.get("south_india_words") or []):
+    if SOUTH_CODES.search(location or "") and not _has(loc, lc.get("south_india_words") or []):
         return "tamil_nadu" if SOUTH_CODES.search(location).group(1) == "TN" else "south_india"
-    if any(w in loc for w in lc["tamil_nadu_words"]):
+    if _has(loc, lc["tamil_nadu_words"]):
         return "tamil_nadu"
-    if any(w in loc for w in lc.get("south_india_words") or []):
+    if _has(loc, lc.get("south_india_words") or []):
         return "south_india"
-    if any(w in loc for w in lc["india_words"]):
+    if _has(loc, lc["india_words"]):
         return "india"
-    if any(w in loc for w in lc["remote_words"]):
+    if _has(loc, lc["remote_words"]):
         return "remote"
     return "abroad" if loc.strip() else "unknown"
 
@@ -150,6 +155,11 @@ COURSE_COMPANY = re.compile(
     r"careers?|placements?|internships?|interns|mentors?|mentorship|campus|talent\s*(?:hub|hunt|bridge|xplore|explore|corner|zone|sprint|edge|acquisition|search|scout|ship|pro|solutions?)|"
     r"hr\s*(?:solutions?|consult\w*|services)|human\s+resources?|outsourcing\s+services|"
     r"job\s*(?:hub|point|guru|seekers?)|jobs|hiring\s*(?:hub|point)|recruit\w*|staffing|manpower|consultancy\s+services)\b", re.I)
+# Well-known staffing / recruitment firms: they post roles for clients, not their own.
+STAFFING_BRANDS = re.compile(
+    r"\b(randstad|adecco|manpowergroup|teamlease|quess|ciel\s*hr|kelly\s*services|allegis|teksystems|hays|michael\s*page|"
+    r"robert\s*half|careernet|abc\s*consultants|xpheno|mafoi|ma\s*foi|kforce|insight\s*global|aerotek|collabera|"
+    r"randstad\s*india|people\s*prime|peopleprime|innovsource|genius\s*consultants|tekpillar|stafftrain)\b", re.I)
 _REAL_LEARNING = re.compile(r"\b(machine|deep|reinforcement|federated)\s+learning\b", re.I)
 NGO = re.compile(r"\b(foundation|trust|ngo|charitable|welfare|society|sansthan|samiti|seva|mission)\b", re.I)
 # A "program" for "participants" with a curriculum, batches and seats is a course, whatever its title says.
@@ -310,9 +320,9 @@ def _remote_locked_abroad(location):
     """'Remote (US)', 'Remote - Germany': remote, but only for residents of another country."""
     lc = CONFIG["locations"]
     loc = f" {(location or '').lower()} "
-    if any(w in loc for w in lc["india_words"]):
+    if _has(loc, lc["india_words"]):
         return False
-    if any(w in loc for w in lc.get("foreign_words") or []):
+    if _has(loc, lc.get("foreign_words") or []):
         return True
     rest = re.sub(r"[^a-z ]", " ", loc)
     for w in lc["remote_words"] + OPEN_REMOTE:

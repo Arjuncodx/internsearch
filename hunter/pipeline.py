@@ -997,6 +997,14 @@ def run_cycle(con, force_report=False, sources=None):
         company_check.run(con, deadline=time.time() + 8 * 60)
     except Exception as e:
         log.warning("company check failed: %s", e)
+    try:  # in-app notifications: new Strong / Excellent matches from checked employers
+        from . import intel
+        intel.directory_cached(con, fresh=True)  # score new openings now, not on the next visit
+        n = intel.make_notifications(con)
+        if n:
+            event(con, "found", f"{n} new strong match{'es' if n > 1 else ''} for your resume (see the bell)")
+    except Exception as e:
+        log.warning("in-app notifications failed: %s", e)
     try:  # new good matches reach the Telegram group right away, before the slower steps
         notify_new_matches(con)
     except Exception as e:

@@ -47,6 +47,10 @@ WEAK = re.compile(
 
 def setup(con):
     con.execute(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(company_verdicts)")}
+    for c in ("industry", "size"):  # AI estimates, shown as such
+        if c not in cols:
+            con.execute(f"ALTER TABLE company_verdicts ADD COLUMN {c} TEXT DEFAULT ''")
 
 
 def key(company):
@@ -95,8 +99,8 @@ def shown(con):
 
 
 def _store(con, k, name, site, v, reason, how):
-    con.execute("INSERT OR REPLACE INTO company_verdicts VALUES (?,?,?,?,?,?,?)",
-                (k, name, site, v, (reason or "")[:300], how, now_ist().isoformat()))
+    con.execute("""INSERT OR REPLACE INTO company_verdicts (key, name, website, verdict, reason, how, checked_at)
+                   VALUES (?,?,?,?,?,?,?)""", (k, name, site, v, (reason or "")[:300], how, now_ist().isoformat()))
 
 
 def _block(con, company, why):
@@ -124,7 +128,11 @@ the page text says otherwise.
 
 {blocks}
 
-Return JSON: {{"results": [{{"n": number, "verdict": one of the five, "reason": "under 15 words"}}, ...]}}"""
+Also give, ONLY from the home page text or facts you are sure of (else "unknown"):
+  "industry": 1-3 words (e.g. "Fintech", "AI / SaaS", "IT services", "Healthtech"),
+  "size": one of "1-10", "11-50", "51-200", "201-1000", "1000+", "unknown".
+Return JSON: {{"results": [{{"n": number, "verdict": one of the five, "reason": "under 15 words",
+  "industry": "...", "size": "..."}}, ...]}}"""
 
 
 def _ask(items):
@@ -145,7 +153,8 @@ def _ask(items):
                 n = int(x.get("n") or k)
             except (TypeError, ValueError):
                 n = k
-            out[n] = (str(x.get("verdict") or "unclear").strip().lower(), str(x.get("reason") or ""))
+            out[n] = (str(x.get("verdict") or "unclear").strip().lower(), str(x.get("reason") or ""),
+                      str(x.get("industry") or "")[:40], str(x.get("size") or ""))
     return out
 
 
@@ -157,6 +166,12 @@ def run(con, limit=240, deadline=None):
     todo, seen = [], set()
     rows = con.execute(f"""SELECT company, title, description FROM jobs WHERE status IN ({','.join('?' * len(OPEN))})
                            ORDER BY COALESCE(score,0) DESC""", OPEN).fetchall()
+    try:  # companies in the Companies directory too, those with roles that match your resume first
+        rows += con.execute("""SELECT o.company, o.title, o.description FROM openings o
+                               LEFT JOIN match_cache m ON m.id = o.id WHERE o.closed_at=''
+                               ORDER BY COALESCE(m.score,0) DESC""").fetchall()
+    except Exception:  # tables not created yet
+        pass
     by_co = {}
     for r in rows:
         k = key(r["company"])
@@ -197,10 +212,14 @@ def run(con, limit=240, deadline=None):
         for i, it in enumerate(batch, 1):
             if i not in answers:
                 continue
-            v, why = answers[i]
+            v, why, industry, size = (answers[i] + ("", ""))[:4]
             if v not in ("employer", "course_seller", "certificate_internship", "staffing_agency", "unclear"):
                 v = "unclear"
             _store(con, it["key"], it["name"], it["site"], v, why, "ai")
+            if industry.lower() not in ("", "unknown") or size in ("1-10", "11-50", "51-200", "201-1000", "1000+"):
+                con.execute("UPDATE company_verdicts SET industry=?, size=? WHERE key=?",
+                            ("" if industry.lower() == "unknown" else industry,
+                             size if size in ("1-10", "11-50", "51-200", "201-1000", "1000+") else "", it["key"]))
             counts[v] = counts.get(v, 0) + 1
             if v in ("course_seller", "certificate_internship", "staffing_agency"):
                 _block(con, it["name"], f"{v.replace('_', ' ')}: {why}")

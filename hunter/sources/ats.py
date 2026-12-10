@@ -99,10 +99,15 @@ def board_url(ats, slug):
 
 
 # ---------------------------------------------------------------- readers
-def _job(ats, company, title, location, url, desc, posted, slug=""):
+def _job(ats, company, title, location, url, desc, posted, slug="", department=""):
+    if isinstance(department, list):
+        department = ", ".join(str(d.get("name", d) if isinstance(d, dict) else d) for d in department if d)
+    elif isinstance(department, dict):
+        department = department.get("label") or department.get("name") or ""
     return {"id": job_id(url, company, title), "source": f"careers:{ats}", "company": (company or slug or "").strip(),
             "title": (title or "").strip(), "location": (location or "").strip(), "url": url or "",
-            "description": strip_html(desc or "")[:8000], "posted_at": to_iso(posted), "found_at": now_ist().isoformat()}
+            "description": strip_html(desc or "")[:8000], "posted_at": to_iso(posted), "found_at": now_ist().isoformat(),
+            "department": str(department or "").strip()[:80]}
 
 
 def _where(*parts, remote=False):
@@ -117,7 +122,8 @@ def greenhouse(slug, name=""):
     if data is None:
         return None
     return [_job("greenhouse", j.get("company_name") or name or slug, j.get("title"), (j.get("location") or {}).get("name"),
-                 j.get("absolute_url"), j.get("content"), j.get("first_published") or j.get("updated_at"))
+                 j.get("absolute_url"), j.get("content"), j.get("first_published") or j.get("updated_at"),
+                 department=j.get("departments") or [])
             for j in data.get("jobs", [])]
 
 
@@ -133,7 +139,8 @@ def lever(slug, name=""):
         desc = (j.get("descriptionPlain") or "") + "\n" + "\n".join(
             strip_html(l.get("content", "")) for l in j.get("lists") or [])
         posted = datetime.fromtimestamp(j["createdAt"] / 1000, timezone.utc).isoformat() if j.get("createdAt") else ""
-        out.append(_job("lever", name or slug, j.get("text"), _where(loc, remote=remote), j.get("hostedUrl"), desc, posted))
+        out.append(_job("lever", name or slug, j.get("text"), _where(loc, remote=remote), j.get("hostedUrl"), desc, posted,
+                        department=cats.get("team") or cats.get("department") or ""))
     return out
 
 
@@ -148,7 +155,7 @@ def ashby(slug, name=""):
         if comp:
             desc += f"\nCompensation: {comp}"
         out.append(_job("ashby", name or slug, j.get("title"), _where(j.get("location"), remote=bool(j.get("isRemote"))),
-                        j.get("jobUrl"), desc, j.get("publishedAt")))
+                        j.get("jobUrl"), desc, j.get("publishedAt"), department=j.get("department") or j.get("team") or ""))
     return out
 
 
@@ -162,7 +169,8 @@ def workable(slug, name=""):
         desc = " ".join(str(x) for x in (j.get("department") or []) + [j.get("type") or "", j.get("workplace") or ""])
         out.append(_job("workable", name or slug, j.get("title"),
                         _where(loc.get("city"), loc.get("region"), loc.get("country"), remote=bool(j.get("remote"))),
-                        f"https://apply.workable.com/{slug}/j/{j.get('shortcode')}/", desc, j.get("published")))
+                        f"https://apply.workable.com/{slug}/j/{j.get('shortcode')}/", desc, j.get("published"),
+                        department=j.get("department") or []))
     return out
 
 
@@ -245,7 +253,7 @@ def bamboohr(slug, name=""):
                        ats_loc.get("country"), remote=bool(j.get("isRemote")))
         out.append(_job("bamboohr", name or slug, j.get("jobOpeningName"), where,
                         f"https://{slug}.bamboohr.com/careers/{j.get('id')}", f"{j.get('employmentStatusLabel') or ''} "
-                        f"{j.get('departmentLabel') or ''}", ""))
+                        f"{j.get('departmentLabel') or ''}", "", department=j.get("departmentLabel") or ""))
     return out
 
 

@@ -15,6 +15,8 @@
 html, body, #root { min-height: 100%; }
 body { @apply bg-[#f4f5f9] text-slate-900 antialiased; }
 ::selection { @apply bg-brand-100; }
+.no-bar { scrollbar-width: none; } .no-bar::-webkit-scrollbar { display: none; }
+.hdr-icon { @apply relative grid h-9 w-9 place-items-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50; }
 .scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(203 213 225) transparent; }
 .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]; }
 @utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap; }

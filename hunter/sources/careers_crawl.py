@@ -242,6 +242,11 @@ def _schedule(con, row, res):
                    relevant_ever=MAX(relevant_ever, ?), india=?, etag=?, last_modified=?, page_hash=? WHERE key=?""",
                 (now.isoformat(), (now + timedelta(hours=hours)).isoformat(), result, openings, relevant, relevant,
                  1 if india else 0, res["etag"] or "", res["lm"] or "", res["hash"] or "", res["key"]))
+    try:  # every opening (not only your roles), for the company view; new / closed tracking
+        from .. import openings as _openings
+        _openings.record(con, res["key"], row["name"] or "", jobs, unchanged=unchanged)
+    except Exception as e:
+        log.warning("recording openings of %s failed: %s", res["key"], e)
     if res.get("switch"):
         a, s = res["switch"]
         discover_companies._link_board(con, row, a, s)
@@ -265,8 +270,11 @@ def _south_sql():
 
 def due(con, limit):
     now = now_ist().isoformat()
+    # startups whose own site was read come first (the Startups page shows their roles)
+    st = ("(key IN (SELECT company_key FROM startups WHERE status='ok')) DESC, "
+          if con.execute("SELECT 1 FROM sqlite_master WHERE name='startups'").fetchone() else "")
     tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
-                             ORDER BY relevant_ever DESC, """ + _south_sql() + """ DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
+                             ORDER BY """ + st + """relevant_ever DESC, """ + _south_sql() + """ DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
                              (last_checked='') DESC, next_check LIMIT ?""",
                           (now, limit)).fetchall()
     # websites without a known careers page: new ones first, then ones whose last search failed long enough ago

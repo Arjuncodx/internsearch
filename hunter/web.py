@@ -29,6 +29,8 @@ COLS = ("id, source, company, title, location, url, posted_at, found_at, score, 
         "user_status, user_note, note, needs_info, sent_at, vault_dir, packed_at, draft_id, duration")
 
 app = FastAPI(title="InternSearch", docs_url=None, redoc_url=None, openapi_url=None)
+from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
+app.add_middleware(GZipMiddleware, minimum_size=2000)  # JSON lists shrink ~8x
 
 
 # ---------------------------------------------------------------- password login (when WEB_PASSWORD is set)
@@ -372,6 +374,23 @@ def jobs(min_score: int = 0, include_hidden: bool = False):
     finally:
         con.close()
     rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score and company_check.key(r["company"]) in ok]
+    try:  # the transparent resume match (matching.py) next to the AI fit score
+        from . import intel
+        con = connect()
+        try:
+            intel.setup(con)
+            full = {r["id"]: dict(r) for r in con.execute(
+                f"SELECT id, title, description, location, work_mode, kind FROM jobs WHERE id IN ({','.join('?' * len(rows))})",
+                [r["id"] for r in rows])} if rows else {}
+            sc = intel.scores(con, list(full.values()))
+        finally:
+            con.close()
+        for r in rows:
+            m = sc.get(r["id"])
+            if m:
+                r["match"] = {k: m[k] for k in ("score", "band", "parts", "matched", "missing", "exp_ok", "verdict", "advice")}
+    except Exception as e:
+        log.warning("match scores failed: %s", e)
     rows.sort(key=lambda r: (r["est"], -(r["score"] or 0)))
     if not include_hidden:
         rows = [r for r in rows if r["user_status"] != "hidden"]
@@ -665,6 +684,128 @@ def _listing(base):
                         "name": f.name, "size": f.stat().st_size,
                         "modified": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes")})
     return out
+
+
+# ---------------------------------------------------------------- company intelligence
+def _warm_directory():
+    """Score every opening in the background when the server starts, so the first visit is fast."""
+    def go():
+        from . import intel
+        con = connect()
+        try:
+            intel.directory_cached(con, fresh=True)
+        except Exception as e:
+            log.warning("warming the company directory failed: %s", e)
+        finally:
+            con.close()
+    threading.Thread(target=go, daemon=True).start()
+
+
+@app.on_event("startup")
+def _startup_warm():
+    _warm_directory()
+
+
+@app.get("/api/directory")
+def directory_api():
+    """Every company with openings (checked employers only), every opening with its match score."""
+    from . import intel
+    con = connect()
+    try:
+        return intel.directory_cached(con)
+    finally:
+        con.close()
+
+
+@app.get("/api/startups")
+def startups_api():
+    """Every Indian startup read so far: what it does, where, public emails, open roles, fit and reach estimate."""
+    from . import startups
+    con = connect()
+    try:
+        return startups.listing(con)
+    finally:
+        con.close()
+
+
+@app.post("/api/startups/{key}/state")
+def startups_state(key: str, body: dict = Body(...)):
+    from . import startups
+    con = connect()
+    try:
+        startups.set_state(con, key, body.get("state", ""))
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+
+@app.get("/api/openings/{oid}")
+def opening_api(oid: str):
+    from . import intel
+    con = connect()
+    try:
+        d = intel.opening_detail(con, oid)
+    finally:
+        con.close()
+    if not d:
+        raise HTTPException(404, "opening not found")
+    return d
+
+
+@app.get("/api/candidate")
+def candidate_get():
+    from . import candidate
+    return candidate.load()
+
+
+@app.put("/api/candidate")
+def candidate_put(body: dict = Body(...)):
+    from . import candidate
+    allowed = ("name", "headline", "skills", "education", "projects", "experience", "certifications", "domains",
+               "experience_years", "level", "roles", "locations", "work_modes", "job_types")
+    p = candidate.load()
+    for k in allowed:
+        if k in body:
+            p[k] = body[k]
+    p["source"] = "edited on the website"
+    return candidate.save(p)
+
+
+@app.post("/api/candidate/resume")
+async def candidate_resume(file: UploadFile = File(...)):
+    from . import candidate
+    data = await file.read()
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(400, "file is larger than 15 MB")
+    try:
+        return candidate.from_resume(data, file.filename or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/notifications")
+def notifications_get():
+    from . import intel
+    con = connect()
+    try:
+        return intel.notifications(con)
+    finally:
+        con.close()
+
+
+@app.post("/api/notifications/{nid}")
+def notifications_set(nid: str, body: dict = Body(...)):
+    from . import intel
+    con = connect()
+    try:
+        intel.set_state(con, nid, body.get("state", "read"))
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
 
 
 @app.get("/api/documents")

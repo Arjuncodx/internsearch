@@ -124,10 +124,50 @@ Setup once:
 4. Actions > hourly > Run workflow (first run). After that it runs by itself every hour.
 Don't run `start.bat` at the same time, or both copies would prepare the same applications.
 
+## Startups page
+
+Indian startups only, South India first (Tamil Nadu first of all). Startups come from public directories that allow
+reading (Kerala Startup Mission, beststartup.in city lists, IIT Madras Research Park, Antler India, AI startup lists
+on GitHub). Then each startup's own website is read (home, careers, contact, about pages; robots.txt obeyed):
+- what it works on (AI / LLM, software, data);
+- city, district and state (PIN codes from the India Post directory);
+- the emails written on its pages (careers / HR first; an email a site hides is left hidden);
+- its careers page and open roles, with your match score.
+
+Course sellers and staffing agencies are left out. "Chance to hear back" is an estimate from what the site shows
+(an HR email, open roles, interns welcome, Tamil Nadu), with its reasons, never a promise. "Write email" opens
+Gmail with a note built only from facts in your profile; you attach the resume and press Send.
+
+Run the collection again: `python -c "from hunter.db import connect; from hunter.sources import startup_sources as s; c=connect(); s.run_quick(c); s.from_beststartup(c); s.from_ksum(c)"`
+then `python -c "from hunter import startups; startups.run(limit=20000)"`.
+
 ## Web app
 **Home** (the five steps with live numbers: searched → removed → for you → your turn → applied, and jobs per source) ·
 **Find jobs** (one list with all filters) · **To do** (1 emails to HR ready to send, 2 questions, 3 forms started but not
 submitted) · **Applied** (only confirmed applications, with replies) · **Profile & documents** · **Autofill** (install guide).
+
+**Companies** — every company with open roles on its own careers page or job board, and every one of those roles
+(not only the ones that look like yours), with a match score for your resume:
+- *For you*: strong matches open to freshers, new this week, companies hiring for you, roles that closed. Only companies
+  the company check confirmed as real employers.
+- *Companies*: filter by location, size, industry; sort by matches, open roles, new roles, last checked. A company page
+  shows its careers link, check status, every opening (department, location, experience, skills, match) and recently closed roles.
+- Openings are stored with first seen / last seen / closed dates (`hunter/openings.py`). A role missing from the
+  company's page is marked closed; a role not re-seen for 3 days is labelled "not re-verified".
+- Industry and size are AI estimates from the home page, shown only when given, never guessed by the website.
+
+**Match score** (`hunter/matching.py`) is rules, not an AI number: skills 50 (required skills from a fixed vocabulary
+you have; nice-to-have count half), role 25, experience 15, location 5, education 5. Hard limits: a senior title
+(Senior, Lead, Manager, Director…) or 2+ years asked → at most 45; on-site abroad, or remote tied to another country → at most 50;
+under 30% of the asked skills → at most 59. Bands: 90+ Excellent, 75+ Strong, 60+ Potential, else Low. Every score
+shows its parts, the skills you have and miss, and what to do.
+
+**Resume profile** (Profile page): built from `profile/master.yaml`; upload a PDF or DOCX to rebuild it (skills the
+AI names are kept only if they appear in the resume text), then edit skills, roles, cities, work style. Saved in
+`data/candidate.json`; `master.yaml` is never changed.
+
+**Notifications** (bell): each new Strong or Excellent match from a checked employer, once, with why it matches;
+mark read, saved, applied or remove.
 
 ## Privacy
 This GitHub repository is **public**. `.env`, `data/`, `out/`, `vault/` (documents + application folders), `profile/resumes/`

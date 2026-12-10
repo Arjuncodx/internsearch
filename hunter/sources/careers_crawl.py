@@ -252,7 +252,7 @@ def _schedule(con, row, res):
 # Small Indian companies first: Indian job-board systems, Indian company lists, companies known to be in India.
 # European boards found in the web index (Personio, Teamtailor...) wait behind them.
 _INDIAN_FIRST = ("(country='India' OR ats IN ('keka','zoho','zohocom','freshteam') OR origin IN "
-                 "('yc','wikidata','wikidata_south','infopark','technopark','github_list','companies.yaml','config.yaml',"
+                 "('yc','wikidata','wikidata_south','infopark','technopark','ulcyberpark','github_list','companies.yaml','config.yaml',"
                  "'commoncrawl:kula'))")
 
 
@@ -260,7 +260,7 @@ def _south_sql():
     """SQL that is 1 for a company in South India (its city, or a South Indian tech park / list)."""
     words = [w.replace("'", "") for w in CONFIG["locations"]["south_india_words"]]
     city = " OR ".join(f"lower(city) LIKE '%{w}%'" for w in words)
-    return f"(origin IN ('infopark','technopark','wikidata_south') OR {city})"
+    return f"(origin IN ('infopark','technopark','ulcyberpark','wikidata_south') OR {city})"
 
 
 def due(con, limit):

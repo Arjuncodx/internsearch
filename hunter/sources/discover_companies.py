@@ -177,9 +177,7 @@ def from_infopark(con, deadline=None):
         r = polite.get(f"https://infopark.in/companies?page={page}")
         if r is None or r.status_code != 200:
             break
-        links = [(strip_html(t), h) for h, t in re.findall(
-            r"<a\s[^>]*href=[\"'](https?://[^\"']+)[\"'][^>]*>([\s\S]{0,300}?)</a>", r.text, re.I)]
-        links = [(t, h) for t, h in links if not _not_company(h) and domain_of(h) != "infopark.in"]
+        links = _directory_links(r.text, "infopark.in")
         if len(links) < 3:
             break  # past the last page
         for name, link in links:
@@ -232,6 +230,28 @@ def from_technopark(con, deadline=None):
     return n
 
 
+def _directory_links(page, own_domain):
+    """(name, website) for every outside link on a directory page (social sites and the park's own pages skipped)."""
+    out = []
+    for h, t in re.findall(r"<a\s[^>]*href=[\"']\s*(https?://[^\"'\s]+)\s*[\"'][^>]*>([\s\S]{0,300}?)</a>", page, re.I):
+        h = re.sub(r"^https?://(https?://)", r"\1", h)  # "http://https://acme.com" typos
+        if not _not_company(h) and not domain_of(h).endswith(own_domain):
+            out.append((strip_html(t), h))
+    return out
+
+
+def from_ulcyberpark(con):
+    """UL Cyberpark Kozhikode tenant list (one page, no robots.txt restrictions)."""
+    r = polite.get("https://www.ulcyberpark.com/companies")
+    if r is None or r.status_code != 200:
+        return 0
+    n = 0
+    for name, link in _directory_links(r.text, "ulcyberpark.com"):
+        n += add_site(con, link, name if 2 <= len(name) <= 80 else "", "ulcyberpark", "Kozhikode", "India")
+    con.commit()
+    return n
+
+
 def _not_company(link):
     dom = domain_of(link)
     return any(dom == d or dom.endswith("." + d) for d in _NOT_COMPANY_SITES)
@@ -252,7 +272,8 @@ def from_github_lists(con):
     def skip(link):  # not a company website: match whole domains ("t.co" must not hit "sharechat.com")
         dom = domain_of(link)
         return any(dom == d or dom.endswith("." + d) for d in _NOT_COMPANY_SITES)
-    for url in CFG.get("github_lists") or []:
+    for entry in CFG.get("github_lists") or []:
+        url, city = (entry.get("url", ""), entry.get("city", "")) if isinstance(entry, dict) else (entry, "")
         try:
             r = requests.get(url, headers=API_UA, timeout=60)
             if r.status_code != 200:
@@ -262,57 +283,55 @@ def from_github_lists(con):
             log.info("github list %s failed: %s", url, e)
             continue
         pairs = []
-        try:  # JSON: {"Name": "https://site"} or {"companies": [{"name", "domain"/"website"}]}
+        try:  # JSON: {"Name": "https://site"}, or a list of objects (top level or under "companies"/"startups")
             data = r.json()
             if isinstance(data, dict) and all(isinstance(v, str) for v in list(data.values())[:20]):
-                pairs = list(data.items())
+                pairs = [(k, v, city) for k, v in data.items()]
             else:
-                items = data.get("companies", []) if isinstance(data, dict) else data
-                for c in items if isinstance(items, list) else []:
-                    if isinstance(c, dict):
-                        site = c.get("website") or c.get("url") or c.get("homepage") or c.get("domain") or ""
-                        if site and "://" not in site:
-                            site = "https://" + site
-                        pairs.append((c.get("name") or "", site))
+                items = (data.get("companies") or data.get("startups") or []) if isinstance(data, dict) else data
+                pairs = [p for p in (_row_pair(c, city) for c in items if isinstance(c, dict)) if p]                     if isinstance(items, list) else []
         except ValueError:
-            pairs = _csv_pairs(r.text) if url.lower().endswith(".csv") else []
+            pairs = _csv_pairs(r.text, city) if url.lower().endswith(".csv") else []
             if not pairs:  # markdown [Name](https://site) and HTML <a href="https://site">Name</a>
                 pairs = re.findall(r"\[([^\]]{2,60})\]\((https?://[^)\s]+)\)", r.text)
                 pairs += [(strip_html(t), h) for h, t in
                           re.findall(r"<a\s[^>]*href=[\"'](https?://[^\"']+)[\"'][^>]*>([\s\S]{2,120}?)</a>", r.text, re.I)]
         for item in pairs:
-            name, link, city = (tuple(item) + ("",))[:3]
+            name, link, where = (tuple(item) + (city,))[:3]
             if not link or " " in link.strip() or skip(link):
                 continue
-            n += add_site(con, link, re.sub(r"[*_`]", "", name).strip(), "github_list", city, "India" if city else "")
+            n += add_site(con, link, re.sub(r"[*_`]", "", name).strip(), "github_list", where, "India" if where else "")
     con.commit()
     return n
 
 
-def _csv_pairs(text):
-    """CSV with a name column and a website (or careers page) column -> [(name, url)]. A careers URL that is a
-    job board is linked straight to that board by add_site."""
+def _row_pair(row, city=""):
+    """One list entry (CSV row or JSON object) -> (name, url, city) or None. A careers link that is a readable job
+    board is returned instead of the website, so the board is tracked directly."""
+    row = {re.sub(r"[^a-z]", "", (k or "").lower()): (v if isinstance(v, str) else "").strip() for k, v in row.items()}
+    name = row.get("name") or row.get("company") or row.get("companyname") or ""
+    city = row.get("city") or row.get("cityhub") or row.get("area") or city
+    board = row.get("careersurl") or row.get("careers") or row.get("careerlink") or row.get("boardurl") or ""
+    a, slug = (row.get("ats") or row.get("atsprovider") or "").lower(), row.get("atsslug") or ""
+    if a in ats.READERS and slug:
+        board = ats.board_url(a, slug.lower())
+    if board and ats.detect(board)[0] in ats.READERS:
+        return name, board, city
+    for col in ("website", "url", "domain", "companydomain", "homepage", "careersurl", "careers", "careerlink"):
+        site = row.get(col) or ""
+        if site and " " not in site:
+            return name, site if "://" in site else "https://" + site, city
+    return None
+
+
+def _csv_pairs(text, city=""):
+    """CSV with a name column and a website (or careers page) column -> [(name, url, city)]."""
     import csv
     import io
-    out = []
     try:
-        for row in csv.DictReader(io.StringIO(text)):
-            row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-            name = row.get("name") or row.get("company") or row.get("company_name") or ""
-            board = row.get("careers_url") or ""
-            if row.get("ats") in ats.READERS and row.get("ats_slug"):
-                board = ats.board_url(row["ats"], row["ats_slug"].lower())
-            if board and ats.detect(board)[0]:
-                out.append((name, board))  # already a job board: track it directly
-                continue
-            for col in ("website", "url", "domain", "company_domain", "homepage", "careers_url"):
-                site = row.get(col) or ""
-                if site:
-                    out.append((name, site if "://" in site else "https://" + site, row.get("city") or ""))
-                    break
+        return [p for p in (_row_pair(r, city) for r in csv.DictReader(io.StringIO(text))) if p]
     except csv.Error:
         return []
-    return out
 
 
 # Common Crawl index: every URL it saw under a job-board host -> the board slugs on it.
@@ -423,6 +442,7 @@ def _cc_one(con, name, api, newest, max_pages, deadline):
 
 COLLECTORS = {"own_lists": from_own_lists, "yc": from_yc, "wikidata": from_wikidata,
               "wikidata_south": from_wikidata_south, "github_lists": from_github_lists, "infopark": from_infopark,
+              "ulcyberpark": from_ulcyberpark,
               "technopark": from_technopark, "commoncrawl": from_commoncrawl}
 # Sources that take several runs: they get the run's deadline and count as done only when this meta flag is set.
 _RESUMABLE = {"commoncrawl": "cc_complete", "infopark": "infopark_complete", "technopark": "technopark_complete"}

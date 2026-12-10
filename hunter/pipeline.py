@@ -289,6 +289,9 @@ def notify_new_matches(con):
                           AND status NOT IN ('rejected','expired','closed','new')
                           AND COALESCE(user_status,'') NOT IN ('hidden','applied','rejected')
                           ORDER BY (source LIKE 'careers:%') DESC, score DESC""", (floor,)).fetchall()
+    from . import company_check  # only companies checked to be real employers (others wait for their check)
+    ok = company_check.shown(con)
+    rows = [r for r in rows if company_check.key(r["company"]) in ok]
     if not rows:
         return 0
     if not (_env("TELEGRAM_BOT_TOKEN") and _env("TELEGRAM_CHAT_ID")):
@@ -956,6 +959,11 @@ def run_cycle(con, force_report=False, sources=None):
         sync_drafts(con)
     new = discover(con, sources)
     score(con)
+    try:  # every company with an opening: real employer, or course seller / certificate mill / staffing agency?
+        from . import company_check
+        company_check.run(con, deadline=time.time() + 8 * 60)
+    except Exception as e:
+        log.warning("company check failed: %s", e)
     try:  # new good matches reach the Telegram group right away, before the slower steps
         notify_new_matches(con)
     except Exception as e:

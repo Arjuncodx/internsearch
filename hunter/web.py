@@ -343,7 +343,13 @@ def jobs(min_score: int = 0, include_hidden: bool = False):
         if r["est"]:
             r["score"] = quick_score(r)
         r.pop("description", None)
-    rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score]
+    from . import company_check  # only real employers: course sellers, certificate mills, agencies never show
+    con = connect()
+    try:
+        ok = company_check.shown(con)
+    finally:
+        con.close()
+    rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score and company_check.key(r["company"]) in ok]
     rows.sort(key=lambda r: (r["est"], -(r["score"] or 0)))
     if not include_hidden:
         rows = [r for r in rows if r["user_status"] != "hidden"]

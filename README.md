@@ -39,7 +39,7 @@ web app at http://127.0.0.1:8000.
 ## Sources
 | Source | What | How |
 |---|---|---|
-| Company careers pages | the careers page or job board of thousands of Indian IT companies and startups, re-checked on a rotating schedule (see [docs/SOURCES.md](docs/SOURCES.md)). Companies come from `companies.yaml`, YC, Wikidata (all India plus South Indian cities), the Infopark and Technopark directories, public GitHub startup lists and job boards found in the Common Crawl index. Boards read: Keka, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable, Recruitee, Breezy, Teamtailor, Personio, BambooHR, Rippling, plus any careers page with job links or Google job markup | public job-board APIs / pages, robots.txt obeyed |
+| Company careers pages | the careers page or job board of thousands of Indian IT companies and startups, re-checked on a rotating schedule (see [docs/SOURCES.md](docs/SOURCES.md)). Companies come from `companies.yaml`, YC, Wikidata (all India plus South Indian cities), the Infopark, Technopark and UL Cyberpark directories, Hyderabad startup maps, public GitHub startup lists and job boards found in the Common Crawl index. Boards read: Keka, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable, Recruitee, Breezy, Teamtailor, Personio, BambooHR, Rippling, plus any careers page with job links or Google job markup | public job-board APIs / pages, robots.txt obeyed |
 | Unstop | internships + fresher jobs | public API |
 | Internshala | internship and fresher-job category pages | listing pages (robots.txt allows them) |
 | Y Combinator | jobs at YC startups | public page |

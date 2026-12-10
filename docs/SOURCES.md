@@ -26,6 +26,17 @@ Code: `hunter/sources/careers_crawl.py`, `discover_companies.py`, `ats.py` and `
    South Indian companies (Tamil Nadu, Karnataka, Kerala, Telangana, Andhra Pradesh, Puducherry) are checked first.
    Hiring agencies and HR outsourcing firms (e.g. "talentxplore", "… HR Solutions") are filtered out like course sellers.
 
+   **Company check (`hunter/company_check.py`).** Every company with an opening on the website is checked before
+   it is shown or sent to Telegram: its home page is scanned for course-selling signs ("enroll now", "course fee",
+   "internship certificate", "100% placement"…; two different signs block it), then the AI judges it employer,
+   course seller, certificate-internship provider, staffing agency or unclear. Only "employer" is shown; a company
+   not yet checked waits for the next hourly run. A blocked company's every posting is blocked, now and later.
+   Checks are redone after 30 days.
+
+   The goal is zero paid-course or certificate companies. These layers make one getting through very unlikely, but
+   no automatic check can promise 100%: if you see one, press "Not interested" and add its name to
+   `paid_course_filter.companies` in `config.yaml`.
+
 **How often a company is re-checked**
 
 | What the last check found | Next check |
@@ -88,6 +99,9 @@ Thousands of companies are covered over a few days.
 | Wikidata query service | ~390 Indian software / IT companies with a website | thin on small firms |
 | Wikidata, South India | ~1,300 organisations headquartered in 27 South Indian cities, minus universities, hospitals, newspapers, TV and government bodies | big and mid-size firms mostly |
 | Infopark Kochi `infopark.in/companies` | companies in the park, with their websites | robots.txt allows; ~8 pages |
+| UL Cyberpark Kozhikode `ulcyberpark.com/companies` | ~47 companies in the park with their websites | no robots.txt restrictions |
+| Hyderabad startup maps on GitHub (`shivtchandra/hydstartuplist`, `Amarendar112/hyderabad-startups-map`) | ~1,800 Hyderabad startups with websites and careers links, plus ~350 job boards | names, websites and links only |
+| `hemant2ai/India-Startups-Hiring` (MIT) | YC India, Rainmatter, Peak XV Surge and Shark Tank startups with careers links | |
 | Technopark Thiruvananthapuram | ~500 companies via the directory the site itself loads (`/api/paginated-companies`) and each company's page for its website | robots.txt allows; resumes across runs |
 | GitHub `hemanth/bangalore-startups` `startups.json` | 1,788 Bangalore startups | old list; dead sites are dropped after a check |
 | GitHub `amit0rana/Indian-Startups`, `rideIT/IndianStartUpsHiring` | ~250 links | small, older lists |

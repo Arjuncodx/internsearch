@@ -116,7 +116,7 @@ export function Logo({ name, dark }) {
   );
 }
 
-export function JobCard({ r, i, saved, onSave, onOpen, tags }) {
+export function JobCard({ r, i, saved, onSave, onOpen, tags, opened, act }) {
   const bg = PASTEL[hash(r.id) % PASTEL.length];
   const pay = payText(r.pay);
   const d = daysOld(r);
@@ -150,9 +150,16 @@ export function JobCard({ r, i, saved, onSave, onOpen, tags }) {
         </div>
       </button>
       <div className="mt-5 flex items-center gap-2">
-        <button onClick={() => onOpen(r.id)} className="flex-1 rounded-2xl bg-ink py-3 text-[15px] font-medium text-white transition hover:bg-black active:scale-[.98]">
-          {r.user_status === "applied" ? "View application" : "Apply now"}
-        </button>
+        {opened && act ? (
+          <>
+            <button onClick={() => act.applied(r)} className="flex-1 rounded-2xl bg-ink py-3 text-[15px] font-medium text-white transition hover:bg-black active:scale-[.98]">Yes, I applied</button>
+            <button onClick={() => act.notYet(r)} className="rounded-2xl border border-slate-900/70 px-3 py-3 text-[14px] font-medium text-ink transition hover:bg-white/60">Not yet</button>
+          </>
+        ) : (
+          <button onClick={() => (act ? act.apply(r) : onOpen(r.id))} className="flex-1 rounded-2xl bg-ink py-3 text-[15px] font-medium text-white transition hover:bg-black active:scale-[.98]">
+            {r.user_status === "applied" ? "View application" : "Apply now"}
+          </button>
+        )}
         <button onClick={() => onSave(r.id)} title={saved ? "Remove from saved" : "Save for later"}
           className="grid h-12 w-12 place-items-center rounded-2xl border border-slate-900/70 transition hover:bg-white/60 active:scale-90">
           <Heart className={`h-5 w-5 transition ${saved ? "fill-ink text-ink" : "text-ink"}`} />
@@ -188,7 +195,7 @@ function Promo({ fresh, today, onRun, running, onToday }) {
 }
 
 // ---------------------------------------------------------------- the page
-export default function JobBoard({ jobs, openJob, onRun, running }) {
+export default function JobBoard({ jobs, openJob, onRun, running, act, opened = {} }) {
   const [f, setF] = useState(() => ({ ...EMPTY, ...JSON.parse(sessionStorage.getItem("is_filters") || "{}") }));
   const [sort, setSort] = useState("match");
   const [saved, setSaved] = useState(loadSaved);
@@ -196,7 +203,8 @@ export default function JobBoard({ jobs, openJob, onRun, running }) {
   const [moreCities, setMoreCities] = useState(false);
   useEffect(() => sessionStorage.setItem("is_filters", JSON.stringify(f)), [f]);
 
-  const all = jobs || [];
+  // applied jobs live on the Applied page; jobs you opened with Apply wait at the end ("did you apply?")
+  const all = useMemo(() => (jobs || []).filter((r) => r.user_status !== "applied" && !["sent", "replied"].includes(r.status)), [jobs]);
   const toggle = (key, v) => setF((p) => ({ ...p, [key]: p[key].includes(v) ? p[key].filter((x) => x !== v) : [...p[key], v] }));
   const save = (id) => setSaved((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id);
@@ -221,8 +229,9 @@ export default function JobBoard({ jobs, openJob, onRun, running }) {
 
   const list = useMemo(() => {
     const l = all.filter((r) => pass(r));
-    return sort === "new" ? l.sort((a, b) => when(b) - when(a)) : l.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || when(b) - when(a));
-  }, [all, f, sort, saved]);  // eslint-disable-line react-hooks/exhaustive-deps
+    const back = (a, b) => (!!opened[a.id]) - (!!opened[b.id]);
+    return sort === "new" ? l.sort((a, b) => back(a, b) || when(b) - when(a)) : l.sort((a, b) => back(a, b) || (b.score ?? 0) - (a.score ?? 0) || when(b) - when(a));
+  }, [all, f, sort, saved, opened]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const cities = useMemo(() => {
     const m = {};
@@ -346,7 +355,7 @@ export default function JobBoard({ jobs, openJob, onRun, running }) {
             {list.map((r, i) => (
               <FragmentWithPromo key={r.id} show={showPromo && i === 1}
                 promo={<Promo fresh={fresh} today={today} onRun={onRun} running={running} onToday={() => setF({ ...f, period: "today" })} />}>
-                <JobCard r={r} i={i} saved={saved.has(r.id)} onSave={save} onOpen={openJob} />
+                <JobCard r={r} i={i} saved={saved.has(r.id)} onSave={save} onOpen={openJob} act={act} opened={!!opened[r.id]} />
               </FragmentWithPromo>
             ))}
           </div>

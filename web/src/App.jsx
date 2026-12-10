@@ -214,6 +214,7 @@ function useActions(toast, reload, P) {
       if (!STATIC) return api.post(`/api/jobs/${r.id}/status`, { user_status: "applied" }).then(() => { toast("Marked as applied."); reload(); });
       marks.set(r.id, "applied", r.code, {}, r); toast("Marked as applied."); reload();
     },
+    notYet: (r) => { marks.unopen(r.id); toast("Moved back to the list."); reload(); },
     skip: (r) => {
       if (!STATIC) return api.post(`/api/jobs/${r.id}/skip`).then(() => { toast("Hidden."); reload(); });
       marks.set(r.id, "skipped", r.code, {}, r); toast("Hidden. It won't show again."); reload();
@@ -413,7 +414,9 @@ function JobList({ jobs, kinds, title, sub, act, opened, only }) {
     (!paid || payOk(r.pay) && !/unpaid/i.test(r.pay)) &&
     (!text || `${r.title} ${r.company} ${r.location}`.toLowerCase().includes(text.toLowerCase()))), [jobs, kinds, only, opened, where, paid, text]);
   if (!jobs) return <Loading />;
-  const ranked = list.filter((r) => !r.est), est = list.filter((r) => r.est);
+  // jobs you opened (Apply) go to the end until you say you applied (then they move to Applied)
+  const back = (a, b) => (!!opened[a.id]) - (!!opened[b.id]);
+  const ranked = list.filter((r) => !r.est).sort(back), est = list.filter((r) => r.est).sort(back);
   return (
     <div className="fade">
       <PageHead title={title} sub={sub} />
@@ -963,8 +966,8 @@ export default function App() {
         </header>
         <StatusLine ov={ov} running={running} />
         <main className="min-h-[70vh] px-4 py-6 md:px-6">
-          {page === "browse" && <JobBoard jobs={jobs} openJob={setJob} onRun={STATIC ? null : run} running={running} />}
-          {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} />}
+          {page === "browse" && <JobBoard jobs={jobs} openJob={setJob} onRun={STATIC ? null : run} running={running} act={act} opened={opened} />}
+          {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} static={STATIC} />}
           <div className="mx-auto max-w-4xl md:px-2">
             {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} />}
             {page === "internships" && <JobList jobs={jobs} kinds={["internship"]} act={act} opened={opened} title="Internships"

@@ -67,7 +67,8 @@ def fresh_db():
         _CON.append(connect())
     con = _CON[0]
     con.commit()
-    for t in ("companies", "jobs", "meta", "events"):
+    con.execute("CREATE TABLE IF NOT EXISTS company_verdicts (key TEXT PRIMARY KEY, name TEXT, website TEXT, verdict TEXT, reason TEXT, how TEXT, checked_at TEXT)")
+    for t in ("companies", "jobs", "meta", "events", "company_verdicts"):
         con.execute(f"DELETE FROM {t}")
     con.commit()
     return con
@@ -325,10 +326,13 @@ def test_own_lists_import_companies_yaml():
     assert n > 0
 
 
-def _job(con, jid, score, status="queued", source="careers:lever", found=None):
+def _job(con, jid, score, status="queued", source="careers:lever", found=None, company="Acme", checked=True):
+    from hunter import company_check
     con.execute("""INSERT INTO jobs(id,source,company,title,location,url,description,posted_at,found_at,score,status)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                (jid, source, "Acme", f"ML Intern {jid}", "Chennai", f"https://x/{jid}", "d", NOW, found or NOW, score, status))
+                (jid, source, company, f"ML Intern {jid}", "Chennai", f"https://x/{jid}", "d", NOW, found or NOW, score, status))
+    if checked:  # the company was checked: a real employer
+        company_check._store(con, company_check.key(company), company, "", "employer", "", "test")
     con.commit()
 
 
@@ -359,6 +363,8 @@ def test_new_matches_go_to_telegram_once():
         assert sent[0].index("new1") < sent[0].index("web1")  # careers-page openings first
         assert "company careers page" in sent[0]
         assert pipeline.notify_new_matches(con) == 0 and len(sent) == 1
+        _job(con, "new2", 88, company="Unchecked Co", checked=False)  # a company not yet checked waits
+        assert pipeline.notify_new_matches(con) == 0
     finally:
         report.telegram = real
         os.environ.pop("TELEGRAM_BOT_TOKEN"), os.environ.pop("TELEGRAM_CHAT_ID")
@@ -571,6 +577,48 @@ def test_hiring_agencies_are_filtered():
     assert not course_check({"company": "talentxplore", "title": "ML Engineer"})[0]
     assert not course_check({"company": "Prime HR Solutions", "title": "Intern"})[0]
     assert course_check({"company": "Talentica Software", "title": "Intern"})[0]
+
+
+def test_company_check_blocks_course_sellers_and_shows_only_checked_employers():
+    from hunter import company_check, llm
+    con = fresh_db()
+    company_check.setup(con)
+    con.execute("DELETE FROM company_verdicts")
+    for jid, co in (("c1", "Acme Robotics"), ("c2", "SkillNest Interns"), ("c3", "Quiet Labs")):
+        con.execute("INSERT INTO jobs (id, source, company, title, location, url, description, status, score) "
+                    "VALUES (?, 'careers:keka', ?, 'ML Intern', 'Chennai', 'https://x/' || ?, 'Build models.', 'scored', 80)",
+                    (jid, co, jid))
+    con.execute("INSERT INTO companies (key, name, domain, website, origin, status) VALUES "
+                "('site:skillnest.in', 'SkillNest Interns', 'skillnest.in', 'https://skillnest.in', 'test', 'tracked')")
+    con.commit()
+    use(FakeWeb({"https://skillnest.in": "<title>SkillNest</title> Enroll now! Internship certificate for every student. "
+                                         "100% placement assistance.",
+                 "https://skillnest.in/robots.txt": ""}))
+    real = llm.ask_json
+    llm.ask_json = lambda prompt, *a, **k: {"results": [{"n": 1, "verdict": "employer", "reason": "robotics product"},
+                                                        {"n": 2, "verdict": "unclear", "reason": "no info"}]}
+    try:
+        counts = company_check.run(con)
+    finally:
+        llm.ask_json = real
+    assert counts.get("course_seller (home page)") == 1  # blocked from its own home page, without the AI
+    status = {r["id"]: r["status"] for r in con.execute("SELECT id, status FROM jobs")}
+    assert status["c2"] == "rejected" and status["c1"] == "scored"
+    shown = company_check.shown(con)
+    assert company_check.key("Acme Robotics") in shown and company_check.key("Quiet Labs") not in shown  # unclear: held back
+    assert "course" in con.execute("SELECT note FROM jobs WHERE id='c2'").fetchone()["note"]  # blocks later postings too
+
+
+def test_startup_lists_with_careers_links_and_boards():
+    rows = [{"name": "Keyloop", "website": "https://keyloop.com", "careers": "https://jobs.lever.co/keyloop?x=1", "area": "Madhapur"},
+            {"name": "Micron", "atsProvider": "greenhouse", "atsSlug": "micron"},
+            {"Company": "Snitch", "Website": "https://www.snitch.co.in", "Career Link": "https://snitch.keka.com/careers/", "City Hub": "Bengaluru"},
+            {"name": "Plain Co", "website": "plainco.in"}]
+    out = [dc._row_pair(r, "Hyderabad") for r in rows]
+    assert out[0][1].startswith("https://jobs.lever.co/keyloop") and out[0][2] == "Madhapur"
+    assert "greenhouse" in out[1][1] and out[1][2] == "Hyderabad"
+    assert "keka.com" in out[2][1] and out[2][2] == "Bengaluru"
+    assert out[3] == ("Plain Co", "https://plainco.in", "Hyderabad")
 
 
 if __name__ == "__main__":

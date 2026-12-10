@@ -15,7 +15,7 @@ window.chrome = {
       gender: "Male", why_hire: "Default why-hire text.", hear_about: "Job board" },
     custom: [{ q: "Are you comfortable working night shifts?", a: "Yes" }],
     resume: { name: "Arjun_A_Resume.pdf", b64: btoa("%PDF-1.4 test") }, learned: {} }), set: (o, cb) => cb && cb() } },
-  runtime: { sendMessage: (m, cb) => { if (m.type === "whoami") cb({ job: { title: "ML Intern", company: "Acme", url: location.href, cover: "Tailored cover letter for Acme." } });
+  runtime: { getManifest: () => ({ version: "test" }), sendMessage: (m, cb) => { if (m.type === "whoami") cb({ job: { title: "ML Intern", company: "Acme", url: location.href, cover: "Tailored cover letter for Acme." } });
     if (m.type === "fill-all") window.__fill && window.__fill(); }, onMessage: { addListener: (f) => (window.__fill = () => f({ type: "fill" })) } },
 };
 </script>
@@ -48,6 +48,6 @@ window.chrome = {
   <label for="cv">Resume/CV</label><input id="cv" type="file">
   <button type="submit">Submit application</button>
 </form>
-<script src="../extension/fill.js"></script>
+<script>document.write('<script src="../extension/fill.js?' + Date.now() + '"><\/script>')</script>
 </body>
 </html>

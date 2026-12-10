@@ -197,7 +197,11 @@ locations:
                       mysore, mysuru, mangalore, mangaluru, manipal, hubli, hubballi, belgaum, belagavi, davangere, kerala,
                       kochi, cochin, ernakulam, trivandrum, thiruvananthapuram, kozhikode, calicut, thrissur, kollam,
                       technopark, infopark, kakkanad, telangana, hyderabad, secunderabad, warangal, andhra pradesh,
-                      visakhapatnam, vizag, vijayawada, guntur, tirupati, amaravati, puducherry, pondicherry]
+                      visakhapatnam, vizag, vijayawada, guntur, tirupati, amaravati, puducherry, pondicherry,
+                      mangalagiri, nellore, kakinada, rajahmundry, kurnool, anantapur, karimnagar, nizamabad,
+                      nagercoil, thoothukudi, tuticorin, dindigul, karur, namakkal, kumbakonam, karaikal, kottayam,
+                      kannur, palakkad, alappuzha, malappuram, udupi, shivamogga, shimoga, tumakuru, tumkur,
+                      kalaburagi, gulbarga, ballari, bellary]
   india_words: [india, bengaluru, bangalore, chennai, madurai, coimbatore, hyderabad, pune, mumbai,
                 delhi, noida, gurugram, gurgaon, kolkata, kochi, ahmedabad, jaipur, lucknow, indore,
                 bhopal, chandigarh, mohali, trivandrum, thiruvananthapuram, trichy, nagpur, raipur, dehradun,
@@ -211,7 +215,9 @@ locations:
                 prayagraj, agra, meerut, patna, ranchi, guwahati, shillong, siliguri, durgapur, cuttack, jamshedpur,
                 udaipur, jodhpur, ludhiana, amritsar, jalandhar, srinagar, jammu, shimla, panaji, kozhikode, calicut,
                 thrissur, kollam, manipal, hubli, belgaum, belagavi, davangere, gulbarga, mehsana, anand, bharuch]
-  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore]
+  tamil_nadu_words: [chennai, madurai, coimbatore, trichy, tiruchirappalli, salem, tirunelveli, tamil nadu, hosur, vellore,
+                     erode, tiruppur, thanjavur, kanchipuram, chengalpattu, sriperumbudur, nagercoil, thoothukudi,
+                     tuticorin, dindigul, karur, namakkal, kumbakonam]
   remote_words: [remote, work from home, wfh, anywhere, distributed, worldwide, global]
   foreign_words: [united states, " usa", " us)", "(us", "u.s.", us timezone, americas, canada, europe, " eu", " uk", united kingdom,
                   london, germany, berlin, france, paris, spain, netherlands, switzerland, austria, poland, ireland, emea,
@@ -270,6 +276,41 @@ india_sites:
 
 prefer:
   internship_boost: 6             # internships rank above jobs (added to the match score)
+
+# LinkedIn, Indeed, Naukri, Glassdoor listings (sources/portals.py, JobSpy; no login). Searches rotate: each run does
+# `searches_per_run` of them, so every search below runs about every (sites x queries x locations / searches_per_run) hours.
+portals:
+  enabled: true
+  sites: [linkedin, indeed, naukri, glassdoor]
+  queries: ["AI ML intern", "data science intern", "software developer intern", "python developer fresher"]
+  locations: [Bengaluru, Chennai, Hyderabad, Kochi, Coimbatore, India]
+  searches_per_run: 8
+  results_per_search: 20
+  hours_old: 96
+  pause_seconds: 4
+  budget_seconds: 360
+
+# "We are hiring" posts (sources/posts.py): Telegram channels + web search (LinkedIn posts, X, startup pages).
+# The AI reads each post and pulls out company, role, stipend, duration, HR email and apply link.
+posts:
+  enabled: true
+  max_age_days: 7
+  max_posts_per_run: 80
+  telegram_channels: [cs_algo, internfreak, goyalarsh, jobs_and_internships_updates, dot_aware]
+  # needs TAVILY_API_KEY (free 1,000/month, no card: app.tavily.com) or SERPER_API_KEY. 4 searches x 6 runs a day = ~720/month
+  searches_per_run: 4
+  search_hours: [8, 11, 14, 17, 20, 23]
+  search_queries:
+    - 'site:linkedin.com/posts hiring intern "machine learning" OR "AI" OR "data science" email resume Bangalore OR Chennai OR Hyderabad'
+    - 'site:linkedin.com/posts "we are hiring" interns AI ML startup "send your resume" OR "share your CV" India'
+    - 'site:linkedin.com/posts hiring "python developer" OR "software developer" intern fresher email Chennai OR Coimbatore OR Kochi'
+    - 'site:linkedin.com/posts "remote internship" AI OR "machine learning" OR "data science" stipend email'
+    - 'startup hiring "AI intern" OR "ML intern" Bengaluru stipend "apply" careers'
+    - 'startup "we are hiring" "data science intern" OR "AI engineer intern" Chennai OR Hyderabad OR Kochi stipend'
+    - 'site:x.com hiring intern AI ML India "DM" OR "email" OR "apply"'
+    - 'site:naukri.com OR site:indeed.com OR site:glassdoor.co.in "machine learning intern" OR "AI intern" Bangalore Chennai'
+    - 'site:wellfound.com OR site:cutshort.io OR site:instahyre.com AI ML intern India'
+    - 'docs.google.com/forms hiring intern AI ML data science 2026 India startup'
 
 # Startup careers pages (any site). Job postings marked up for Google (schema.org JobPosting) are read
 # from these pages. Add a startup:  - https://example.com/careers

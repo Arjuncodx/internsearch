@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import filtering, llm, mailer, pack, pipeline
+from . import details, filtering, llm, mailer, pack, pipeline
 from .common import CONFIG, HOME, MASTER, OUT, ROOT, VAULT, env, log, now_ist, today_str
 from .db import connect, event, meta_get, meta_set
 from .sources import boards
@@ -26,7 +26,7 @@ OPEN = ("scored", "queued", "ready", "approval", "needs_info", "manual")
 USER_STATUSES = ("", "saved", "applied", "interview", "offer", "rejected", "hidden")
 COLS = ("id, source, company, title, location, url, posted_at, found_at, score, reason, pay, rounds, contact_email, "
         "domain, region, status, kind, competition, comp_why, company_type, work_mode, summary, applicants, "
-        "user_status, user_note, note, needs_info, sent_at, vault_dir, packed_at, draft_id")
+        "user_status, user_note, note, needs_info, sent_at, vault_dir, packed_at, draft_id, duration")
 
 app = FastAPI(title="InternSearch", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -232,8 +232,14 @@ def _pretty(company):
     return _NAMES.get(c, c.capitalize())
 
 
+POST_SOURCES = {"telegram": "Telegram post", "linkedin-post": "LinkedIn post", "x-post": "X (Twitter) post",
+                "web-post": "Startup / web post"}
+
+
 def _origin(source, url):
     s, u = (source or "").lower(), (url or "").lower()
+    if s.split(":")[0] in POST_SOURCES:
+        return POST_SOURCES[s.split(":")[0]]
     if s.startswith("alert:"):
         return s.split(":", 1)[1].capitalize() + " alert"
     for b in filtering.BOARD_SOURCES:
@@ -250,6 +256,19 @@ def _origin(source, url):
     return names.get(key, (source or "web").split(":")[0].capitalize())
 
 
+def _facts(r):
+    """Duration, stipend and how to apply, shown on every card (from the listing text when the AI hasn't said)."""
+    text = r.get("description") or ""
+    if not r.get("duration"):
+        r["duration"] = details.duration((r.get("title") or "") + "\n" + text)
+    label, per_month, unpaid = details.stipend(r.get("pay"), text)
+    r["stipend"], r["stipend_month"], r["unpaid"] = label, per_month, unpaid
+    r["months"] = details.months(r["duration"])
+    r["how"] = details.apply_how(r)
+    r["is_post"] = (r.get("source") or "").split(":")[0] in POST_SOURCES
+    return r
+
+
 def _job_out(r):
     r["company"] = _pretty(r["company"])
     r["kind"] = r.get("kind") or filtering.job_kind(r["title"])
@@ -261,6 +280,8 @@ def _job_out(r):
     except ValueError:
         r["needs_info"] = []
     r["code"] = (r.get("id") or "")[:6].upper()  # short code for email commands (cloud mode)
+    if "stipend" not in r:
+        _facts(r)
     if r.get("draft_id") and r.get("contact_email"):
         r["draft_url"] = pipeline.draft_url(r["contact_email"])
     return r
@@ -342,6 +363,7 @@ def jobs(min_score: int = 0, include_hidden: bool = False):
         r["est"] = r["status"] == "new" or r["score"] is None
         if r["est"]:
             r["score"] = quick_score(r)
+        _facts(r)
         r.pop("description", None)
     from . import company_check  # only real employers: course sellers, certificate mills, agencies never show
     con = connect()
@@ -574,6 +596,8 @@ SOURCE_LIST = [
      "and job boards found on Keka, Darwinbox, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable...). Each "
      "company's careers page or job board is re-checked on a rotating schedule; new openings in your roles go to Telegram",
      "API / web page (robots.txt obeyed)"),
+    ("LinkedIn, Indeed, Naukri, Glassdoor", "Public job listings (no login), a few rotating searches every hour", "JobSpy"),
+    ("Hiring posts", "Telegram job channels + LinkedIn / X posts and startup pages found by web search; the AI pulls out HR email, stipend, duration", "Web + AI"),
     ("Unstop", "Internships and fresher jobs (public API)", "API"),
     ("Internshala", "Internship and fresher-job category pages", "Web page"),
     ("Y Combinator", "Jobs at YC startups", "Web page"),

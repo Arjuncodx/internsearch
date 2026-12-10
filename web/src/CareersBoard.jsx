@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Building2, Check, ChevronDown, Clock, IndianRupee, MapPin, Search, ShieldCheck, Undo2, X } from "lucide-react";
-import { KIND, daysOld, when } from "./JobBoard.jsx";
+import { daysOld } from "./jobui.jsx";
+
+const KIND = { internship: "Internship", fresher: "Fresher role", job: "Full-time job" };
+const when = (r) => new Date(r.posted_at || r.found_at || Date.now());
 
 // ================================================================ Careers pages
 // Openings read straight from companies' own careers pages and job boards (not job sites).

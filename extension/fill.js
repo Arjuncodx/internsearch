@@ -27,7 +27,10 @@
   const isLong = (el) => el.tagName === "TEXTAREA" || el.isContentEditable;
   const valueOf = (el) => (el.isContentEditable ? el.innerText : el.value) || "";
   const visible = (el) => {
-    if (el.type === "file") return true; // file inputs are often hidden behind a nice button
+    if (el.type === "file") {  // often hidden behind a nice button: count it if the box around it is on screen
+      const box = el.closest("form,fieldset,[role=dialog]") || el.parentElement;
+      return !!box && box.getClientRects().length > 0 && box.getBoundingClientRect().height > 0;
+    }
     const r = el.getBoundingClientRect(), st = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
   };
@@ -294,6 +297,8 @@
       chrome.storage.local.set({ learned: S.learned });
       const t = el.type === "radio" ? el.closest("fieldset,[role=radiogroup]") || el.parentElement : el;
       if (t) t.style.outline = GREEN;
+      const e = ENTRIES.find((x) => x.el === el || (el.type === "radio" && x.el.name === el.name));
+      if (e && !e.ok) { e.ok = true; e.value = short(v, 70); totals.todo = Math.max(0, totals.todo - 1); totals.filled++; if (TOP) showPanel(); }
     });
   }
 
@@ -315,11 +320,21 @@
     });
   }
 
+  // every field touched, so the panel can list them and jump to each one
+  const ENTRIES = [];  // {el, label, value, ok}
+  const short = (s, n = 60) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  function note(el, label, value, ok, res) {
+    const i = ENTRIES.findIndex((x) => x.el === el);
+    const e = { el, label: short(label || "Field", 50), value: short(value, 70), ok };
+    if (i >= 0) ENTRIES[i] = e; else ENTRIES.push(e);
+    if (res) (res.items ||= []).push({ label: e.label, value: e.value, ok });
+  }
+
   let busy = false;
   async function fill({ onlyNew = false } = {}) {
     if (busy) return null;
     busy = true;
-    const res = { filled: 0, todo: 0, resume: false, unknown: [] };
+    const res = { filled: 0, todo: 0, resume: false, unknown: [], items: [] };
     try {
       await load();
       const done = new Set();
@@ -334,7 +349,7 @@
           if (/cover/.test(t)) continue;
           const doc = (S.docs || []).find((d) => d.tag && t.includes(norm(d.tag)));
           const f = doc || (/resume|cv|bio ?data|attach|upload|document|file/.test(t) || fields().filter((x) => x.type === "file").length === 1 ? S.resume : null);
-          if (f && f.b64 && !(el.files && el.files.length) && attach(el, f)) { res.filled++; res.resume ||= f === S.resume; mark(el, true); }
+          if (f && f.b64 && !(el.files && el.files.length) && attach(el, f)) { res.filled++; res.resume ||= f === S.resume; mark(el, true); note(el, labels[0] || "Resume", "📎 " + f.name, true, res); }
           continue;
         }
         if (!isEmpty(el)) continue;
@@ -343,7 +358,7 @@
         let v = key ? valueFor(key, el, labels, el.form) : null;
         if (v == null || v === "") v = customAnswer(labels);
         if (v == null || v === "") {
-          if (required(el, labels) || key) { res.todo++; mark(el, false); res.unknown.push(labels[0] || key); }
+          if (required(el, labels) || key) { res.todo++; mark(el, false); res.unknown.push(labels[0] || key); note(el, labels[0] || key, "", false, res); }
           learnFrom(el, labels);
           continue;
         }
@@ -368,7 +383,8 @@
           if (el.maxLength > 0 && v.length > el.maxLength) v = v.slice(0, el.maxLength);
           if (v) { setNative(el, v); ok = true; }
         }
-        if (ok) { res.filled++; mark(el, true); done.add(el); } else { res.todo++; mark(el, false); res.unknown.push(labels[0] || key); learnFrom(el, labels); }
+        if (ok) { res.filled++; mark(el, true); done.add(el); note(el, labels[0] || key, v, true, res); }
+        else { res.todo++; mark(el, false); res.unknown.push(labels[0] || key); note(el, labels[0] || key, "", false, res); learnFrom(el, labels); }
       }
       for (const group of Object.values(radios)) { // yes/no and multiple-choice questions
         if (group.some((r) => r.checked)) continue;
@@ -388,8 +404,8 @@
         if (v == null || v === "") v = customAnswer(q);
         const opts = group.map((r) => ({ el: r, text: (r.labels && r.labels[0] ? r.labels[0].innerText : r.value) || r.value }));
         const o = v != null && v !== "" ? pickOption(opts, String(v)) : null;
-        if (o) { o.el.click(); res.filled++; mark(group[0], true); } else if (key || group.some((r) => r.required)) {
-          res.todo++; mark(group[0], false); res.unknown.push(q[0] || key);
+        if (o) { o.el.click(); res.filled++; mark(group[0], true); note(group[0], q[0] || key, o.text, true, res); } else if (key || group.some((r) => r.required)) {
+          res.todo++; mark(group[0], false); res.unknown.push(q[0] || key); note(group[0], q[0] || key, "", false, res);
           group.forEach((r) => learnFrom(r, q));
         }
       }
@@ -411,7 +427,8 @@
   function addTotals(key, res, add) {
     if (res.hasForm) { if (!totals.filled && !totals.todo) showPill(); return; }
     const old = totals.frames[key];
-    totals.frames[key] = add && old ? { filled: old.filled + res.filled, todo: old.todo + res.todo, resume: old.resume || res.resume } : res;
+    totals.frames[key] = add && old ? { filled: old.filled + res.filled, todo: old.todo + res.todo, resume: old.resume || res.resume,
+      items: [...(old.items || []), ...(res.items || [])] } : res;
     const all = Object.values(totals.frames);
     totals.filled = all.reduce((a, r) => a + r.filled, 0);
     totals.todo = all.reduce((a, r) => a + r.todo, 0);
@@ -440,6 +457,18 @@
       button.p{background:#4f46e5;border-color:#4f46e5;color:#fff}
       .cv{max-height:110px;overflow:auto;white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin-top:6px;color:#334155}
       .muted{color:#64748b}
+      .card{width:360px;max-height:78vh;overflow:auto}
+      .steps{display:flex;gap:4px;margin:2px 0 10px}
+      .st{flex:1;text-align:center;font-size:11px;font-weight:600;padding:5px 2px;border-radius:8px;background:#f1f5f9;color:#94a3b8}
+      .st.done{background:#dcfce7;color:#166534}.st.now{background:#4f46e5;color:#fff}
+      .sec{font-weight:700;margin:10px 0 4px}
+      .list{display:flex;flex-direction:column;gap:2px;max-height:190px;overflow:auto}
+      .f{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:8px;cursor:pointer}
+      .f:hover{background:#eef2ff}.f.todo{background:#fffbeb}.f.todo:hover{background:#fef3c7}
+      .fl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#334155}
+      .fv{max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:#0f172a}
+      .fv.need{color:#b45309}
+      details{margin-top:10px}summary{cursor:pointer;font-weight:600}
     </style><div id="root"></div>`;
     document.documentElement.appendChild(host);
     return sh;
@@ -454,25 +483,94 @@
     root.querySelector(".pill").onclick = () => chrome.runtime.sendMessage({ type: "fill-all" });
   }
 
+  // jump to a field and make it blink, so you can see exactly what was filled
+  function flash(el) {
+    const t = el.type === "radio" || el.type === "checkbox" ? el.closest("fieldset,[role=radiogroup],[role=group]") || el.parentElement : el;
+    const target = el.type === "file" ? el.closest("[class*=upload],[class*=drop],label,div") || el.parentElement || el : t;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const old = target.style.boxShadow;
+    let n = 0;
+    const iv = setInterval(() => { target.style.boxShadow = n++ % 2 ? old : "0 0 0 6px rgba(79,70,229,.45)"; if (n > 6) { clearInterval(iv); target.style.boxShadow = old; } }, 280);
+    if (el.focus && el.type !== "file") try { el.focus({ preventScroll: true }); } catch { /* not focusable */ }
+  }
+
+  let minimized = false;
   function showPanel() {
     if (!TOP) return;
     const root = ui().getElementById("root");
     root.dataset.mode = "panel";
     const cover = (JOB && JOB.cover) || "";
+    // this page's fields (clickable) + fields inside embedded forms (listed only)
+    const frameItems = Object.entries(totals.frames).filter(([k]) => k !== "top").flatMap(([, r]) => r.items || []);
+    const here = ENTRIES.filter((e) => e.el.isConnected);
+    const todo = [...here.filter((e) => !e.ok), ...frameItems.filter((e) => !e.ok)];
+    const done = [...here.filter((e) => e.ok), ...frameItems.filter((e) => e.ok)];
+    const row = (e, i, ok) => `<div class="f ${ok ? "ok" : "todo"}" data-i="${here.indexOf(e)}" title="${here.includes(e) ? "Show me this field" : "Inside the embedded form"}">
+        <span class="dot" style="background:${ok ? "#16a34a" : "#f59e0b"}"></span>
+        <span class="fl">${esc(e.label)}</span>${ok ? `<span class="fv">${esc(e.value)}</span>` : `<span class="fv need">fill this</span>`}</div>`;
+    const submit = findSubmit();
+    if (minimized) {
+      root.innerHTML = `<button class="pill" id="max">⚡ ${totals.filled} filled · ${totals.todo} need you</button>`;
+      root.querySelector("#max").onclick = () => { minimized = false; showPanel(); };
+      return;
+    }
     root.innerHTML = `<div class="card">
-      <div class="h"><span>⚡ InternSearch filled this form <span class="muted" style="font-weight:400">v${chrome.runtime.getManifest().version}</span></span><button class="x" title="Close">×</button></div>
-      ${JOB ? `<div class="muted" style="margin-bottom:6px">${esc(JOB.title || "")} · ${esc(JOB.company || "")}</div>` : ""}
-      <div class="row"><span class="dot" style="background:#16a34a"></span><b>${totals.filled}</b>&nbsp;fields filled (green)</div>
-      <div class="row"><span class="dot" style="background:#f59e0b"></span><b>${totals.todo}</b>&nbsp;need you (yellow)</div>
-      <div class="row"><span class="dot" style="background:${totals.resume ? "#16a34a" : "#cbd5e1"}"></span>${totals.resume ? "Resume attached" : "No resume box found yet"}</div>
-      <div class="tip"><b>Your turn:</b> check every field, fill the yellow ones (they're remembered for next time), then press the site's own <b>Submit / Apply</b> button. InternSearch never submits for you.</div>
-      ${cover ? `<div style="margin-top:10px;font-weight:600">Cover letter for this job</div><div class="cv">${esc(cover)}</div>` : ""}
-      <div class="btns"><button class="b p" id="again">Fill again</button>${cover ? `<button class="b" id="copy">Copy cover letter</button>` : ""}</div>
+      <div class="h"><span>⚡ InternSearch Autofill</span><span><button class="x" id="min" title="Make small">–</button><button class="x" title="Close">×</button></span></div>
+      ${JOB ? `<div class="muted" style="margin-bottom:8px">${esc(JOB.title || "")} · ${esc(JOB.company || "")}</div>` : ""}
+      <div class="steps"><span class="st done">1 Open form ✓</span><span class="st done">2 Filled ✓</span><span class="st ${todo.length ? "now" : "done"}">3 Check${todo.length ? "" : " ✓"}</span><span class="st ${todo.length ? "" : "now"}">4 You submit</span></div>
+      ${todo.length ? `<div class="sec">Needs you (${todo.length}) <span class="muted">· click to go there</span></div><div class="list">${todo.map((e, i) => row(e, i, false)).join("")}</div>` : ""}
+      <div class="sec">Filled for you (${done.length})${totals.resume ? " · resume attached ✓" : ""} <span class="muted">· click to check</span></div>
+      <div class="list">${done.map((e, i) => row(e, i, true)).join("") || `<div class="muted">Nothing filled yet.</div>`}</div>
+      <div class="tip">${todo.length ? "<b>Next:</b> fill the yellow fields above (they're remembered for next time). Then" : "<b>All filled.</b> Read the form once, then"} press the site's own <b>${submit ? esc(short(submit.innerText || submit.value || "Submit", 24)) : "Submit"}</b> button${submit ? " (outlined in purple)" : ""}.
+        InternSearch never submits for you. When the site confirms, this job is marked <b>Applied</b> by itself.</div>
+      ${cover ? `<details><summary>Cover letter written for this job</summary><div class="cv">${esc(cover)}</div></details>` : ""}
+      <div class="btns"><button class="b p" id="again">Fill again</button>${submit ? `<button class="b" id="gosub">Show the Submit button</button>` : ""}${cover ? `<button class="b" id="copy">Copy cover letter</button>` : ""}</div>
     </div>`;
-    root.querySelector(".x").onclick = () => { root.dataset.mode = ""; root.innerHTML = ""; };
+    root.querySelectorAll(".f").forEach((d) => { d.onclick = () => { const e = here[+d.dataset.i]; if (e) flash(e.el); }; });
+    root.querySelector(".x:not(#min)").onclick = () => { root.dataset.mode = ""; root.innerHTML = ""; };
+    root.querySelector("#min").onclick = () => { minimized = true; showPanel(); };
     root.querySelector("#again").onclick = () => chrome.runtime.sendMessage({ type: "fill-all" });
+    const gs = root.querySelector("#gosub");
+    if (gs) gs.onclick = () => flash(submit);
+    if (submit) { submit.style.outline = "3px solid #7c3aed"; submit.style.outlineOffset = "3px"; }
     const c = root.querySelector("#copy");
     if (c) c.onclick = () => { navigator.clipboard.writeText(cover); c.textContent = "Copied ✓"; };
+  }
+
+  // the form's own final button (only shown and outlined, never clicked)
+  function findSubmit() {
+    const cands = [...document.querySelectorAll("button,input[type=submit],[role=button]")].filter(visible);
+    return cands.find((b) => b.type === "submit" && b.closest("form,[role=dialog],.modal") && SUBMIT_BTN.test((b.innerText || b.value || "").trim()))
+      || cands.find((b) => /^#?submit$/i.test(b.id || ""))
+      || cands.find((b) => SUBMIT_BTN.test((b.innerText || b.value || "").trim()) && b.closest("form,[role=dialog],.modal")) || null;
+  }
+
+  // ------------------------------------------------------------ job page without a form yet: guide to the Apply button
+  const OPEN_BTN = /^\s*(apply( now| for this (job|position|role|internship))?|easy apply|apply on company (site|website)|i'?m interested|apply here)\s*[›»→>↗]?\s*$/i;
+  function findOpenButton() {
+    return [...document.querySelectorAll("button,a,[role=button],input[type=button]")].filter(visible)
+      .find((b) => OPEN_BTN.test((b.innerText || b.value || b.getAttribute("aria-label") || "").trim())
+        && !/already applied/i.test(b.innerText || "")) || null;
+  }
+  function showOpenStep() {
+    if (!TOP || !JOB) return;
+    const root = ui().getElementById("root");
+    if (["panel", "applied", "open", "closed"].includes(root.dataset.mode)) return;
+    const b = findOpenButton();
+    if (!b) return showPill();
+    root.dataset.mode = "open";
+    b.style.outline = "3px solid #7c3aed"; b.style.outlineOffset = "3px";
+    const label = short(b.innerText || b.value || "Apply", 24);
+    root.innerHTML = `<div class="card">
+      <div class="h"><span>⚡ InternSearch Autofill</span><button class="x" title="Close">×</button></div>
+      <div class="muted" style="margin-bottom:8px">${esc(JOB.title || "")} · ${esc(JOB.company || "")}</div>
+      <div class="steps"><span class="st now">1 Open form</span><span class="st">2 Filled</span><span class="st">3 Check</span><span class="st">4 You submit</span></div>
+      <div class="tip" style="margin-top:6px">This is the job page. The application form opens when you press the site's <b>${esc(label)}</b> button (outlined in purple). It fills itself as soon as it appears. If the site asks you to log in, log in first.</div>
+      <div class="btns"><button class="b p" id="open">Press “${esc(label)}” for me</button><button class="b" id="show">Show me the button</button></div>
+    </div>`;
+    root.querySelector(".x").onclick = () => { root.dataset.mode = "closed"; root.innerHTML = ""; };
+    root.querySelector("#show").onclick = () => flash(b);
+    root.querySelector("#open").onclick = () => { b.click(); root.innerHTML = `<div class="card"><div class="h"><span>⚡ Opening the form…</span></div><div class="muted">It fills itself when it appears.</div></div>`; };
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -491,10 +589,22 @@
     try { sessionStorage.setItem(ARMED, JSON.stringify({ at: Date.now() })); } catch { /* storage blocked */ }
     watch(base);
   }
-  function watch(base) {  // up to 2 minutes after Submit, on this page (forms that answer in place)
+  // other signs a site shows after a real submission: a "thank you" address (Greenhouse /confirmation, Lever /thanks),
+  // Internshala's "similar internships" pop-up that only opens after you apply, an "Already applied" button
+  const DONE_URL = /\/(confirmation|thanks|thank-you|thankyou|success|application-submitted|applied)(\/|\?|#|$)|[?&]applicationId=/i;
+  const shown = (sel) => [...document.querySelectorAll(sel)].some((e) => e.offsetParent !== null || getComputedStyle(e).position === "fixed" && e.getBoundingClientRect().height > 0);
+  const alreadyApplied = () => [...document.querySelectorAll("button,a,span,div")].some((b) => b.childElementCount === 0
+    && /^\s*(already applied|applied ✓|applied)\s*$/i.test(b.innerText || "") && b.offsetParent !== null && /button|btn|apply/i.test(`${b.tagName} ${b.className} ${b.parentElement?.className || ""}`));
+  function doneSign(startUrl) {
+    if (location.href !== startUrl && DONE_URL.test(location.href)) return "the site opened its thank-you page";
+    if (/internshala\.com/.test(location.hostname) && shown("#similar_job_modal, .similar_job_modal, #application_submitted_modal")) return "Internshala confirmed the application";
+    if (alreadyApplied()) return "the site now shows Already applied";
+    return "";
+  }
+  function watch(base) {  // up to 3 minutes after Submit, on this page (forms that answer in place)
     if (watching) return;
     watching = true;
-    const until = Date.now() + 120e3;
+    const until = Date.now() + 180e3, startUrl = location.href;
     const tick = () => {
       if (reported) return;
       const n = successCount();
@@ -502,6 +612,8 @@
         const text = (((document.body && document.body.innerText) || "").match(SUCCESS) || [""]).pop();
         return submitted(text);
       }
+      const sign = doneSign(startUrl);
+      if (sign) return submitted(sign);
       if (Date.now() < until) setTimeout(tick, 1500); else watching = false;
     };
     setTimeout(tick, 800);
@@ -516,11 +628,11 @@
   function showApplied(item) {
     if (!TOP) return;
     const root = ui().getElementById("root");
-    root.dataset.mode = "panel";
+    root.dataset.mode = "applied";
     const what = item.job ? `${esc(item.job.title || "")} · ${esc(item.job.company || "")}` : esc(item.title || "this job");
     root.innerHTML = `<div class="card"><div class="h"><span>✅ Application submitted</span><button class="x" title="Close">×</button></div>
       <div class="muted" style="margin-bottom:6px">${what}</div>
-      <div>InternSearch marks it <b>Applied</b> on the website by itself. No need to press "I applied".</div></div>`;
+      <div>The site confirmed it, so InternSearch marks it <b>Applied</b> on the website by itself (keep the InternSearch website open in a tab, or open it later).</div></div>`;
     root.querySelector(".x").onclick = () => { root.dataset.mode = ""; root.innerHTML = ""; };
   }
   document.addEventListener("submit", () => { if (isApplication()) arm(); }, true);
@@ -562,10 +674,15 @@
       const a = JSON.parse(sessionStorage.getItem(ARMED) || "null");
       if (a && Date.now() - a.at < 180e3) watch(0);
     } catch { /* storage blocked */ }
+    // the job page you opened from InternSearch already says you applied (e.g. Internshala's "Already applied" button)
+    if (JOB && TOP) setTimeout(() => { if (!reported && alreadyApplied()) submitted("the site shows you already applied"); }, 2500);
     const auto = JOB && (sameSite(location.href, JOB.url || "") || ATS.test(location.href));
     let started = false, pilled = false;
     const check = () => {
-      if (!looksLikeForm()) return;
+      if (!looksLikeForm()) {  // the job page: the form opens after the site's Apply button
+        if (auto && TOP && !started) showOpenStep();
+        return;
+      }
       if (auto) {
         fill({ onlyNew: started });
         started = true;

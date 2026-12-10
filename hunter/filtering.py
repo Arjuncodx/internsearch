@@ -44,6 +44,8 @@ def experience_ok(text, kind="job"):
     for rx in (EXP, EXP_MIN, EXP_SHORT):
         for m in rx.finditer(text):
             n = int(m.group(1))
+            if n > 15:  # "40+ years of experience" is the company's history, not a requirement
+                continue
             if n >= 3 or (n >= limit and not (fresher and n <= 1)):
                 return False, f"needs {n}+ years"
     return True, ""
@@ -54,9 +56,14 @@ def level_ok(title):
     return (False, f"above entry level ('{m.group(0).strip()}')") if m else (True, "")
 
 
+SOUTH_CODES = re.compile(r"(?:^|[\s,(])(TN|KA|KL|TS|TG|AP|PY)(?:$|[\s,)])")  # Indeed India writes states as codes: "TN, India"
+
+
 def region(location):
     loc = (location or "").lower()
     lc = CONFIG["locations"]
+    if SOUTH_CODES.search(location or "") and not any(w in loc for w in lc.get("south_india_words") or []):
+        return "tamil_nadu" if SOUTH_CODES.search(location).group(1) == "TN" else "south_india"
     if any(w in loc for w in lc["tamil_nadu_words"]):
         return "tamil_nadu"
     if any(w in loc for w in lc.get("south_india_words") or []):
@@ -118,7 +125,7 @@ def posted_label(posted_at):
 # Anything that asks the candidate for money, or is a course dressed up as an internship, is dropped.
 FEE = re.compile(
     r"(registration|enrol?l?ment|training|course|program(?:me)?|joining|processing|certificat(?:e|ion)|kit|security|"
-    r"refundable|admission|onboarding|application|interview|placement)\s+(fee|fees|charges?|deposit|amount)"
+    r"refundable|admission|onboarding|application|interview|placement|documentation|verification|laptop|internship)\s+(fee|fees|charges?|deposit|amount)"
     r"|\b(pay|deposit|invest)\s+(?:a\s+|the\s+)?(?:nominal\s+|one[- ]time\s+|small\s+)?(?:fee|amount|rs\.?|inr|₹)"
     r"|\b(?:rs\.?|inr|₹)\s?\d[\d,]*\s*(?:/-)?\s*(?:as|towards|for)\s+(?:the\s+)?(?:registration|training|course|certificate|kit)"
     r"|fee\s+(?:of|is)\s+(?:rs\.?|inr|₹)|paid\s+(?:internship|training)\s+program|internship\s+fee|pay\s+(?:to|for)\s+(?:join|the\s+internship)",
@@ -129,7 +136,10 @@ COURSE_TITLE = re.compile(
 SCAM = re.compile(
     r"(whatsapp|telegram)\s+(only|us\s+on|at\s+\+?\d)|earn\s+(?:up\s*to\s+)?(?:rs\.?|₹)\s?\d[\d,]*\s*(?:per|/)\s*day"
     r"|no\s+interview\s+required|guaranteed\s+(?:job|placement)|100%\s+(?:job|placement)\s+(?:guarantee|assistance)"
-    r"|data\s+entry\s+work\s+from\s+home|part[- ]time\s+online\s+job|daily\s+payout|captcha\s+typing|form\s+filling\s+job", re.I)
+    r"|data\s+entry\s+work\s+from\s+home|part[- ]time\s+online\s+job|daily\s+payout|captcha\s+typing|form\s+filling\s+job"
+    r"|pay(?:ment)?\s+(?:via|through|by|on)\s+(?:upi|gpay|google\s*pay|phonepe|paytm)|payment\s+link|selected\s+directly\s+without"
+    r"|task[- ]based\s+(?:work|job|earning)|(?:like|review|rating)\s+(?:and|&)?\s*(?:share|review|rate)?\s*tasks"
+    r"|earn\s+(?:rs\.?|₹)\s?\d[\d,]*\s*(?:daily|per\s+day|a\s+day)", re.I)
 UNPAID = re.compile(r"\bunpaid\b|\bno\s+stipend\b|\bwithout\s+stipend\b|\bstipend\s*:\s*(?:nil|none|0)\b|\bvolunteer(?:ing)?\s+(?:role|position|opportunity)\b", re.I)
 
 

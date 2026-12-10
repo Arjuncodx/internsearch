@@ -40,6 +40,8 @@ web app at http://127.0.0.1:8000.
 | Source | What | How |
 |---|---|---|
 | Company careers pages | the careers page or job board of thousands of Indian IT companies and startups, re-checked on a rotating schedule (see [docs/SOURCES.md](docs/SOURCES.md)). Companies come from `companies.yaml`, YC, Wikidata (all India plus South Indian cities), the Infopark, Technopark and UL Cyberpark directories, Hyderabad startup maps, public GitHub startup lists and job boards found in the Common Crawl index. Boards read: Keka, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable, Recruitee, Breezy, Teamtailor, Personio, BambooHR, Rippling, plus any careers page with job links or Google job markup | public job-board APIs / pages, robots.txt obeyed |
+| LinkedIn, Indeed, Naukri, Glassdoor | public job listings, no login (JobSpy). 8 rotating searches per run (role x city x site) | `sources/portals.py` |
+| "We are hiring" posts | Telegram job channels (`t.me/s/...`) and LinkedIn posts / X posts / startup pages found by web search. The AI reads each post and pulls out company, role, stipend, duration, **HR email** and apply link; ads, courses and pay-to-join posts are dropped | `sources/posts.py`, needs `TAVILY_API_KEY` (free, no card) for the web search part |
 | Unstop | internships + fresher jobs | public API |
 | Internshala | internship and fresher-job category pages | listing pages (robots.txt allows them) |
 | Y Combinator | jobs at YC startups | public page |
@@ -51,10 +53,14 @@ web app at http://127.0.0.1:8000.
 
 Every new match (score 60+) is posted to the Telegram group as soon as it is scored, once; careers-page openings are listed first.
 
-**Not scraped directly: LinkedIn, Naukri, Indeed, Glassdoor, Wellfound, Cutshort, Instahyre, Hirist.** Their terms forbid automated access, and LinkedIn bans
-accounts for it. Their jobs still arrive two legal ways: Google Jobs (JSearch) and their **job-alert emails**. Create job alerts on
-each site (for example "Machine Learning Intern, Bengaluru / Chennai / Remote") sent to arjun192005@gmail.com, and InternSearch
-reads them every hour.
+LinkedIn / Indeed / Naukri / Glassdoor are read **without logging in** (only public job pages), gently: a few searches per run.
+Their terms discourage automated reading, so no account is ever used and nothing can get banned. From GitHub's servers LinkedIn
+sometimes answers "too many requests" and Naukri / Glassdoor sometimes block; that board is skipped for that run.
+Wellfound, Cutshort and Instahyre need a login: their jobs arrive through job-alert emails and web search.
+
+**Every job card shows** stipend, duration, place, posting date, where it was found and how you apply (HR email / their site / a form).
+Filters on **Find jobs**: internship or job, city / remote, minimum stipend, duration, how to apply, posting date, source, hide unpaid,
+minimum match; they are remembered.
 
 ## Autofill (applying on company websites and Internshala)
 `extension/` is a small Chrome/Edge extension (install once: website > **Autofill** > Download, then `chrome://extensions` >
@@ -63,7 +69,12 @@ Developer mode > **Load unpacked** > choose the unzipped folder, or `D:\internse
   profile and resume (Greenhouse, Lever, Ashby, Workday, Internshala, Google Forms, company sites, forms inside iframes).
   Green = filled, yellow = needs you. What you type into yellow fields is remembered for next time.
 - On any other form: the ⚡ **Autofill this form** button (bottom right) or the extension icon.
-- **It never presses Submit.** You check and submit; then press **I applied** on the website.
+- On a job page (Internshala, LinkedIn…) it outlines the site's **Apply now** button and can press it to open the form (opening only).
+- Its panel lists **every field it filled and the value used**; click one to jump to it. Yellow = fill it yourself.
+- **It never presses Submit.** You check and press their Submit. **A job becomes Applied only when it really is:** the site shows
+  its confirmation (thank-you text or page, Internshala's pop-up, "Already applied"), a confirmation email arrives in Gmail, or
+  Gmail's Sent folder has your email to that HR address. ("Applied some other way?" in a job's details is only for applications
+  made where InternSearch can't see them.)
 - Your details come from `profile/master.yaml` (your resume) and the website's **Profile & documents** page, where you can
   change anything and add documents (resume, certificates, marksheets). They're kept in your browser and the extension only.
 - Ideas taken from open-source autofill extensions (Mira, Autofill-Jobs, job_app_filler): label/aria/name matching,
@@ -103,8 +114,9 @@ Ranking: every job that passes the filters shows at once with a keyword **estima
 Setup once:
 1. Put `WEB_PASSWORD=` (a long password, 10+ characters) in `.env`, then run `python -m hunter cloud-push`
    (uploads your current data + resume, encrypted). Run it again whenever you change your resume.
-2. GitHub > Settings > Secrets and variables > Actions: add `WEB_PASSWORD`, `GEMINI_API_KEY`, `GMAIL_APP_PASSWORD`
-   and `SYNC_TOKEN` (optional `GROQ_API_KEY`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`).
+2. GitHub > Settings > Secrets and variables > Actions: add `WEB_PASSWORD`, `GEMINI_API_KEY`, `GMAIL_APP_PASSWORD`,
+   `SYNC_TOKEN` and `TAVILY_API_KEY` (free at app.tavily.com, no card: web search for hiring posts)
+   (optional `GROQ_API_KEY`, `SERPER_API_KEY`, `RAPIDAPI_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`).
    `SYNC_TOKEN`: github.com > Settings > Developer settings > Fine-grained tokens > Generate: Repository access
    **Only select repositories: internsearch**, Permissions **Issues: Read and write**, nothing else. It travels only
    inside the encrypted website data, and can do nothing but write comments on this repo's issues.
@@ -113,9 +125,9 @@ Setup once:
 Don't run `start.bat` at the same time, or both copies would prepare the same applications.
 
 ## Web app
-**Home** (what to do next, best internships) · **Internships** · **Fresher jobs** (one main button per job: Apply · autofill /
-Send email in Gmail / Answer question / I applied) · **Applied** (with replies) · **Profile & documents** (every common form
-field, resume, other documents, your own Q&A) · **Autofill** (install guide).
+**Home** (the five steps with live numbers: searched → removed → for you → your turn → applied, and jobs per source) ·
+**Find jobs** (one list with all filters) · **To do** (1 emails to HR ready to send, 2 questions, 3 forms started but not
+submitted) · **Applied** (only confirmed applications, with replies) · **Profile & documents** · **Autofill** (install guide).
 
 ## Privacy
 This GitHub repository is **public**. `.env`, `data/`, `out/`, `vault/` (documents + application folders), `profile/resumes/`

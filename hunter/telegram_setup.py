@@ -45,9 +45,7 @@ def main():
     envf = ROOT / ".env"
     lines = envf.read_text(encoding="utf-8").splitlines() if envf.exists() else []
     lines = [x for x in lines if not x.startswith("TELEGRAM_CHAT_ID=")] + [f"TELEGRAM_CHAT_ID={chat}"]
-    envf.write_text("
-".join(lines) + "
-", encoding="utf-8")
+    envf.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Done: @{me['username']} posts to '{chats[chat]}'. Check the group for the test message.")
 
 

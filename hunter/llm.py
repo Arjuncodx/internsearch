@@ -263,6 +263,12 @@ def _fake(prompt):
         return {"body": "Hi,\n\nJust following up on my note from last week. Happy to share more if it helps.\n\nThanks,\nArjun"}
     if "TASK: REPLY" in prompt:
         return {"kind": "positive", "summary": "fake reply summary", "rounds": "not mentioned"}
+    if "TASK: POSTS" in prompt:
+        n = len(re.findall(r"^POST \d+ ", prompt, re.M))
+        return {"posts": [{"post": 1, "opening": True, "jobs": [{
+            "company": "Fake AI Labs", "title": "Machine Learning Intern", "location": "Chennai", "kind": "internship",
+            "stipend": "Rs 15,000/month", "duration": "3 months", "email": "", "apply_url": "", "experience": "",
+            "asks_fee": False, "details": "Build ML models in Python."}]}] if n else []}
     if "TASK: ALERT" in prompt:
         return {"jobs": []}
     if "TASK: APPLIED" in prompt:

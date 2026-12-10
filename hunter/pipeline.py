@@ -5,11 +5,11 @@ import shutil
 import time
 from datetime import date
 
-from . import contacts, filtering, mailer, pack, report, scoring
+from . import contacts, details, filtering, mailer, pack, report, scoring
 from .common import COMPANIES, CONFIG, MASTER, OUT, ROOT, VAULT, HOME, env, fake_mode, job_id, log, now_ist, today_str
 from .db import event, meta_get, meta_set, upsert_job
 from .llm import LLMBudgetExceeded, LLMBusy, ask_json
-from .sources import adzuna, alerts, careers_crawl, more, remote
+from .sources import adzuna, alerts, careers_crawl, more, portals, posts, remote
 
 SCORE_PER_RUN = int(env("HUNTER_MAX_SCORE", "120"))  # AI-ranked per run, BATCH jobs per call
 BATCH = int(env("HUNTER_SCORE_BATCH", "6"))
@@ -55,7 +55,7 @@ def refilter_existing(con):
     con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND source LIKE 'careers:%' "
                 "AND note LIKE 'older than%'")
     for r in con.execute("SELECT * FROM jobs WHERE status='rejected' AND (note LIKE 'located outside%' OR "
-                         "note LIKE 'remote, but%' OR note LIKE 'on-site outside%' OR note='role not in target list')").fetchall():
+                         "note LIKE 'remote, but%' OR note LIKE 'on-site outside%' OR note='role not in target list' OR note LIKE 'needs %+ years')").fetchall():
         j = dict(r)
         j["title"], j["description"] = j.get("title") or "", j.get("description") or ""
         if filtering.check(j)[0]:
@@ -121,7 +121,8 @@ def discover(con, sources=None):
     refilter_existing(con)
     # careers = every watched company's careers page / job board (includes the companies.yaml boards)
     fetchers = {"careers": careers_crawl.fetch_all, "adzuna": adzuna.fetch_all, "remote": remote.fetch_all,
-                "india": more.fetch_all, "alerts": alerts.fetch_all}
+                "india": more.fetch_all, "portals": portals.fetch_all, "posts": posts.fetch_all,
+                "alerts": alerts.fetch_all}
     if sources and "boards" in sources:  # old name for the company boards
         sources = list(sources) + ["careers"]
     found = []
@@ -150,11 +151,18 @@ def discover(con, sources=None):
     new = rejected = 0
     for j in found:
         j["nkey"] = filtering.norm_key(j["company"], j["title"])
-        if j["nkey"] in known:
-            continue  # same job seen on another site
+        if j["nkey"] in known:  # same job seen on another site (or again): only fill in what was missing
+            d = details.duration(j["title"] + "\n" + j["description"])
+            if d:
+                con.execute("UPDATE jobs SET duration=? WHERE nkey=? AND COALESCE(duration,'')=''", (d, j["nkey"]))
+            if j.get("contact_email"):
+                con.execute("UPDATE jobs SET contact_email=? WHERE nkey=? AND COALESCE(contact_email,'')='' "
+                            "AND status NOT IN ('sent','replied','approval')", (j["contact_email"], j["nkey"]))
+            continue
         j["region"] = filtering.region(j["location"])
         if upsert_job(con, j):
             known.add(j["nkey"])
+            con.execute("UPDATE jobs SET duration=? WHERE id=?", (details.duration(j["title"] + "\n" + j["description"]), j["id"]))
             ok, why = filtering.check(j)
             if ok and _co(j["company"]) in blocked:
                 ok, why = False, "same company: charged fees / course / scam before"
@@ -415,7 +423,8 @@ def build_packs(con):
         log.info("packs paused")
         return
     rows = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY score DESC, found_at DESC").fetchall()
-    rows = sorted(rows, key=lambda r: filtering.job_kind(r["title"], r["description"]) != "internship")  # internships first
+    # HR email known first (the email to them gets written and drafted), then internships
+    rows = sorted(rows, key=lambda r: (not r["contact_email"], filtering.job_kind(r["title"], r["description"]) != "internship"))
     tried = 0
     for row in rows:
         if tried >= PACKS_PER_RUN or _past_deadline("pack building"):
@@ -720,6 +729,30 @@ JOBS:
     return n
 
 
+def detect_sent(con, limit=60):
+    """Emails to an HR address you wrote yourself (the website's Email HR button opens Gmail): once Gmail's Sent
+    folder has an email to that address, the job is applied. Nobody presses "I applied"."""
+    from datetime import datetime
+    rows = con.execute("""SELECT id, company, title, contact_email, found_at FROM jobs WHERE contact_email!=''
+                          AND COALESCE(user_status,'') NOT IN ('applied','hidden','interview') AND status NOT IN ('sent','replied')
+                          AND COALESCE(draft_id,'')='' AND found_at >= date('now','-60 day') ORDER BY found_at DESC LIMIT ?""",
+                       (limit,)).fetchall()
+    if not rows:
+        return 0
+    items = [(r["id"], r["contact_email"], datetime.fromisoformat(r["found_at"])) for r in rows]
+    try:
+        done = mailer.sent_to(CONFIG["accounts"][0], items)
+    except Exception as e:
+        log.warning("sent-mail check failed: %s", e)
+        return 0
+    for r in rows:
+        if r["id"] in done:
+            con.execute("UPDATE jobs SET user_status='applied', status='sent', sent_at=? WHERE id=?", (now_ist().isoformat(), r["id"]))
+            event(con, "applied", f"You emailed {r['contact_email']} from Gmail: {r['company']} - {r['title']}", r["id"])
+    con.commit()
+    return len(done)
+
+
 def _by_code(con, c):
     r = con.execute("SELECT id FROM jobs WHERE upper(substr(id,1,6))=? ORDER BY found_at DESC LIMIT 1", (c.upper(),)).fetchone()
     return r["id"] if r else None
@@ -979,6 +1012,10 @@ def run_cycle(con, force_report=False, sources=None):
         check_replies(con)
     except Exception as e:
         log.warning("reply check failed: %s", e)
+    try:  # emails to HR you sent yourself from Gmail
+        detect_sent(con)
+    except Exception as e:
+        log.warning("sent check failed: %s", e)
     try:  # applications you submitted on company sites: their confirmation emails mark them applied
         detect_applied(con)
     except Exception as e:

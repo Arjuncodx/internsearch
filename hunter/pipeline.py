@@ -73,6 +73,13 @@ def refilter_existing(con):
             con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (why, j["id"]))
             notes[why] = notes.get(why, 0) + 1
             log.info("re-filter rejected %s | %s: %s", j["company"], j["title"][:70], why)
+    from .sources.careers_crawl import company_in_india, for_india
+    for r in con.execute("SELECT * FROM jobs WHERE source LIKE 'careers:%' AND status IN "
+                         "('new','scored','queued','ready','manual')").fetchall():
+        ok, why = for_india(dict(r), company_in_india(con, r["company"]))
+        if not ok:
+            con.execute("UPDATE jobs SET status='rejected', note=? WHERE id=?", (why, r["id"]))
+            notes[why] = notes.get(why, 0) + 1
     con.commit()
     if notes:
         log.info("re-filter: rejected %d existing jobs (%s)", sum(notes.values()),

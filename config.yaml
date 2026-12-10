@@ -294,8 +294,9 @@ careers_crawl:
   max_fails: 6                    # unreadable this many times in a row -> stop checking
   discovery_every_days: 7         # re-read the company lists weekly
   discovery_minutes: 6
-  commoncrawl_collections: 2      # newest Common Crawl index snapshots read
-  commoncrawl_pages_per_target: 3
+  commoncrawl_collections: 12     # Common Crawl snapshots read, newest first (each found different companies;
+                                  # read a little each run, remembered, so later runs carry on)
+  commoncrawl_pages_per_target: 10
   extra_sites: []                 # any company website: - https://example.com
   github_lists:                   # raw URLs of public startup lists (markdown or JSON)
     - https://raw.githubusercontent.com/hemanth/bangalore-startups/master/startups.json
@@ -306,10 +307,33 @@ careers_crawl:
     - https://raw.githubusercontent.com/pHequals7/isjb/main/data/bessemer.json
     - https://raw.githubusercontent.com/pHequals7/isjb/main/data/gc.json
     - https://raw.githubusercontent.com/pHequals7/isjb/main/data/blume.json
+    - https://raw.githubusercontent.com/amit0rana/Indian-Startups/master/Indian-Web-and-Mobile-Commerce.md
+    - https://raw.githubusercontent.com/rideIT/IndianStartUpsHiring/master/README.md
 
 source_minutes:                   # sources run side by side; one that takes longer is skipped for that run
   default: 12
   careers: 20                     # company-list refresh (<= 6 min) + careers crawl (<= 10 min)
+
+# Course sellers, training institutes and certificate mills that post "internships" (usually to sell a course or
+# charge for the certificate later). Company names below are always dropped; names with words like Training,
+# Academy, Institute, EduTech, Skills, Careers, Placement are dropped by the rule filter too, and the AI check
+# rejects any listing that is really a course (filtering.course_check, scoring "training_company").
+paid_course_filter:
+  companies: [mhtechin, training basket, codeatrix, codsoft, oasis infobyte, prodigy infotech, codealpha, cognifyz,
+              technohacks, internpe, codtech, codtech it solutions, bharat intern, unified mentor, main flow services,
+              elitetech, elite tech intern, suvidha foundation, ybi foundation, edunet, eduskills, verzeo, corizo,
+              skillvertex, pantech, pantech prolabs, internshala trainings, intern career, interncareer, learnflu,
+              letsgrowmore, the sparks foundation, sparks foundation, techplement, cipherbyte, infobyte, zidio,
+              zidio development, novanectar, hex softwares, inlighn tech, slash mark, ai variant, devtown,
+              coding blocks, coding ninjas, great learning, upgrad, simplilearn, intellipaat, edureka, scaler,
+              almabetter, newton school, masai, geekster, pw skills, physics wallah, skill lync, skill-lync,
+              internship studio, techversant infotech, takeoff edu, takeoff projects, 1stop, 1stop.ai, ineuron,
+              learnbay, imarticus, nxtwave, ccbp, guvi, besant technologies, qspiders, jspiders, pyspiders,
+              naresh it, durgasoft, sevya, iiht, jetking, aptech, niit, uncodemy, ducat, techno edge,
+              grras, grras solutions, cetpa, cetpa infotech, softcrayons, appwars, pantech elearning, kodnest,
+              kodilla, i-medita, sinergia, fireblaze, datamites, 360digitmg, excelr, boston institute of analytics,
+              ivy professional school, analytixlabs, learnvern, tutedude, internsathi, hackveda, techienest,
+              verzeo, edubridge, aiml genie]
 
 notify:
   telegram_new_matches: true      # every new match (score >= min_score) goes to the Telegram group once

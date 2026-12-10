@@ -14,7 +14,10 @@ Code: `hunter/sources/careers_crawl.py`, `discover_companies.py`, `ats.py` and `
    - the paths `/careers`, `/jobs`, `/join-us`;
    - `sitemap.xml`.
 3. Up to 1,500 due companies are checked within 10 minutes, most promising first.
-4. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
+4. Only openings you can take are kept: located in India, or remote at a company that hires in India.
+   A "Remote" role at a US company with no Indian openings, or a title naming another region ("Latin America", "EMEA"), is dropped.
+5. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
+   The website has a **Careers pages** tab with these openings and the crawler's counts.
 
 **How often a company is re-checked**
 
@@ -62,11 +65,12 @@ Thousands of companies are covered over a few days.
 |---|---|
 | SmartRecruiters API | robots.txt allows only LinkedIn's crawler. It also gave 0 good matches. |
 | Darwinbox | Real company portals sit behind a Cloudflare block and challenge. |
+| Workday | robots.txt allows the jobs API, but it answers automated (non-browser) clients with HTTP 429. That is bot detection, so it is not worked around. |
 | Turbohire | robots.txt `Disallow: /` (Googlebot only). |
 | Superset | Campus platform; jobs are behind a student login. |
 | HireQuotient, SpringRecruit | No public job boards. |
 
-**Possible later:** Workday (`/wday/cxs/{tenant}/{site}/jobs`, mostly big companies) and JazzHR (its sitemaps list about 4,400 boards).
+**Possible later:** JazzHR (its sitemaps list about 4,400 boards).
 
 ## Where companies come from
 
@@ -76,8 +80,9 @@ Thousands of companies are covered over a few days.
 | YC open data `yc-oss.github.io/api/companies/all.json` | 165 active Indian companies | of 6,414 YC companies |
 | Wikidata query service | ~390 Indian software / IT companies with a website | thin on small firms |
 | GitHub `hemanth/bangalore-startups` `startups.json` | 1,788 Bangalore startups | old list; dead sites are dropped after a check |
+| GitHub `amit0rana/Indian-Startups`, `rideIT/IndianStartUpsHiring` | ~250 links | small, older lists |
 | GitHub `pHequals7/isjb` `data/*.json` | ~490 VC-backed Indian startups (Accel, Peak XV, Lightspeed, Nexus, Bessemer, GC, Blume) | has domains |
-| Common Crawl URL index (`index.commoncrawl.org`) | Nov 2026 snapshot: ~220 Keka, ~100 Freshteam, ~16 + 57 Zoho Recruit boards; plus Lever, Greenhouse, Ashby... | often overloaded (502/504), so it retries, resumes next time and runs weekly |
+| Common Crawl URL index (`index.commoncrawl.org`) | Nov 2026 snapshot: ~220 Keka, ~100 Freshteam, ~16 + 57 Zoho Recruit boards; plus Lever, Greenhouse, Ashby... | reads the 12 newest snapshots, newest first (each one caught different companies); often overloaded (502/504), so it retries and every finished board/snapshot pair is remembered, so later runs carry on |
 
 The discovery sources are machine-readable datasets with documented APIs. They are used as documented: a descriptive User-Agent, one request at a time, and at most weekly. Company websites and job boards are only read where their robots.txt allows.
 

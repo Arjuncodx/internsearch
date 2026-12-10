@@ -192,54 +192,77 @@ def from_commoncrawl(con, targets=None, max_pages=None, deadline=None):
     max_pages = max_pages or int(CFG.get("commoncrawl_pages_per_target", 3))
     apis = _cc_collections()[: int(CFG.get("commoncrawl_collections", 2))]
     n = 0
-    for name in targets or CC_TARGETS:
-        pattern = CC_TARGETS[name]
-        board = re.sub(r"\d+$", "", name)  # greenhouse2 -> greenhouse
-        done_key = f"cc_done:{name}"
-        if meta_get(con, done_key) == apis[0]:
-            continue  # already read from the newest collection
-        slugs, answered = set(), False
-        for api in apis:
-            for page in range(max_pages):
-                if deadline and time.time() > deadline:
-                    con.commit()
-                    return n
-                r = None
-                for attempt in range(3):  # the index is often overloaded (502/504): back off and retry
-                    try:
-                        r = requests.get(api, params={"url": pattern, "output": "json", "fl": "url", "page": page},
-                                         headers=API_UA, timeout=180)
-                        if r.status_code in (200, 400, 404):
-                            break
-                    except requests.RequestException as e:
-                        log.info("commoncrawl %s page %d failed: %s", name, page, e)
-                    if deadline and time.time() > deadline:
-                        break
-                    time.sleep(10 * (attempt + 1))
-                if r is None or r.status_code != 200:
-                    break  # no more pages (400 = past the last page) or the index is down
-                answered = True
-                for line in r.text.splitlines():
-                    try:
-                        u = json.loads(line).get("url", "")
-                    except ValueError:
-                        continue
-                    a, s = ats.detect(u, readable=False)
-                    if a == board:
-                        slugs.add(s)
-                time.sleep(2)  # Common Crawl asks for slow, serial use of the index
-        for s in slugs:
-            if board in ats.READERS:
-                n += add_board(con, board, s, origin=f"commoncrawl:{board}")
-            else:  # hosted careers page (Zoho Recruit, Freshteam...): read as a page
-                page = ats.hosted_page(ats.board_url(board, s))
-                if page:
-                    n += add_company(con, f"{board}:{s}", s, "", f"commoncrawl:{board}", ats_name="page",
-                                     careers_url=page)
-        con.commit()
-        if answered:  # index was down: try this one again next time
-            meta_set(con, done_key, apis[0])
-        log.info("commoncrawl %s: %d boards (%d new so far)", name, len(slugs), n)
+    # Each snapshot crawled different subdomains, so older ones add companies. Read newest first; every finished
+    # (target, snapshot) pair is remembered, so a later run carries on where this one stopped.
+    for api in apis:
+        for name in targets or CC_TARGETS:
+            if deadline and time.time() > deadline:
+                return n
+            n += _cc_one(con, name, api, apis[0], max_pages, deadline)
+    if not targets and all(_cc_done(con, t, a, apis[0]) for a in apis for t in CC_TARGETS):
+        meta_set(con, "cc_complete", apis[0])
+    return n
+
+
+def _cc_done(con, name, api, newest):
+    snap = api.rstrip("/").rsplit("/", 1)[-1].replace("-index", "")
+    return bool(meta_get(con, f"cc_done:{name}:{snap}")) or (api == newest and meta_get(con, f"cc_done:{name}") == api)
+
+
+def _cc_one(con, name, api, newest, max_pages, deadline):
+    """One board type from one snapshot. Returns how many new companies it added."""
+    pattern = CC_TARGETS[name]
+    board = re.sub(r"[0-9]+$", "", name)  # greenhouse2 -> greenhouse
+    snap = api.rstrip("/").rsplit("/", 1)[-1].replace("-index", "")
+    done_key = f"cc_done:{name}:{snap}"
+    if _cc_done(con, name, api, newest):
+        return 0  # this snapshot was already read for this board
+    slugs, answered, finished = set(), False, False
+    for page in range(max_pages):
+        if deadline and time.time() > deadline:
+            break
+        r = None
+        for attempt in range(3):  # the index is often overloaded (502/504): back off and retry
+            try:
+                r = requests.get(api, params={"url": pattern, "output": "json", "fl": "url", "page": page},
+                                 headers=API_UA, timeout=180)
+                if r.status_code in (200, 400, 404):
+                    break
+            except requests.RequestException as e:
+                log.info("commoncrawl %s page %d failed: %s", name, page, e)
+            if deadline and time.time() > deadline:
+                break
+            time.sleep(10 * (attempt + 1))
+        if r is not None and r.status_code in (400, 404):
+            finished = True  # past the last page
+            break
+        if r is None or r.status_code != 200:
+            break  # the index is down: this snapshot is tried again next time
+        answered = True
+        for line in r.text.splitlines():
+            try:
+                u = json.loads(line).get("url", "")
+            except ValueError:
+                continue
+            a, s = ats.detect(u, readable=False)
+            if a == board:
+                slugs.add(s)
+        time.sleep(2)  # Common Crawl asks for slow, serial use of the index
+    else:
+        finished = True  # read every page allowed
+    n = 0
+    for s in slugs:
+        if board in ats.READERS:
+            n += add_board(con, board, s, origin=f"commoncrawl:{board}")
+        else:  # hosted careers page (Zoho Recruit, Freshteam...): read as a page
+            page = ats.hosted_page(ats.board_url(board, s))
+            if page:
+                n += add_company(con, f"{board}:{s}", s, "", f"commoncrawl:{board}", ats_name="page",
+                                 careers_url=page)
+    if answered and finished:
+        meta_set(con, done_key, "1")
+    con.commit()
+    log.info("commoncrawl %s %s: %d boards, %d new", name, snap, len(slugs), n)
     return n
 
 
@@ -260,9 +283,11 @@ def refresh(con, force=False, minutes=None):
             break
         try:
             added[name] = fn(con, deadline=deadline) if name == "commoncrawl" else fn(con)
-            done = name != "commoncrawl" or all(meta_get(con, f"cc_done:{t}") for t in CC_TARGETS)
+            done = name != "commoncrawl" or bool(meta_get(con, "cc_complete"))
             if done:
                 meta_set(con, f"discovered:{name}", time.time())
+                if name == "commoncrawl":
+                    meta_set(con, "cc_complete", "")  # next week: look again for newer snapshots
         except Exception as e:
             log.warning("company source %s failed: %s", name, e)
     if any(added.values()):

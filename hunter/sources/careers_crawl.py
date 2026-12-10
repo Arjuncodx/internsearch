@@ -13,6 +13,7 @@ foreign-only or empty -> several days; errors back off up to a month. One broken
 import hashlib
 import random
 import threading
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
@@ -46,6 +47,33 @@ def _india(job):
     f = _filters()
     return f.region(job.get("location")) in ("india", "tamil_nadu", "south_india") or (
         f.is_remote(job.get("location")) and not f._remote_locked_abroad(job.get("location")))
+
+
+_ABROAD_TITLE = re.compile(r"\b(latin america|latam|emea|europe|european|north america|americas|usa?|united states|"
+                           r"canada|uk|united kingdom|australia|anz|germany|france|spain|brazil|mexico|japan|singapore|"
+                           r"philippines|poland|ireland|netherlands|us[- ]based|us only|eu only)\b", re.I)
+_INDIA_REGIONS = ("india", "tamil_nadu", "south_india")
+
+
+def company_in_india(con, name="", key=""):
+    """True when the company is Indian or has posted at least one opening located in India."""
+    row = con.execute("SELECT country, india FROM companies WHERE key=? OR (?<>'' AND lower(name)=lower(?)) LIMIT 1",
+                      (key, name, name)).fetchone()
+    return bool(row) and ((row["country"] or "").lower() == "india" or bool(row["india"]))
+
+
+def for_india(job, co_india):
+    """A careers-page opening the candidate can take: located in India, or remote at a company with an India presence.
+    "Remote" at a US company that never hires in India, or a title naming another region, is dropped."""
+    f = _filters()
+    loc, title = job.get("location") or "", job.get("title") or ""
+    if f.region(loc) in _INDIA_REGIONS:
+        return True, ""
+    if _ABROAD_TITLE.search(title) or _ABROAD_TITLE.search(loc):
+        return False, "careers page: role for another country"
+    if co_india and (not loc.strip() or (f.is_remote(loc) and not f._remote_locked_abroad(loc))):
+        return True, ""
+    return False, "careers page: company does not hire in India"
 
 
 # ---------------------------------------------------------------- plain careers pages
@@ -213,8 +241,10 @@ def crawl(con, max_companies=None, minutes=None, workers=None):
                 openings += n
                 relevant += k
                 errors += res["jobs"] is None and not res.get("found_only")
+                co_india = ((fresh["country"] or "").lower() == "india" or bool(fresh["india"])
+                            or any(_filters().region(j.get("location")) in _INDIA_REGIONS for j in res["jobs"] or []))
                 for j in res["jobs"] or []:
-                    if _relevant(j):
+                    if _relevant(j) and for_india(j, co_india)[0]:
                         jobs.append(j)
                 if time.time() < deadline:
                     nxt = next(it, None)

@@ -151,7 +151,7 @@ def internshala():
             about = _txt(r'<div class="about_job">[\s\S]*?<div class="text">([\s\S]*?)</div>', block)
             skills = ", ".join(re.sub(r"<[^>]+>", "", s).strip() for s in re.findall(r"<div class='job_skill'>([\s\S]*?)</div>", block))
             posted = _txt(r'status-(?:success|info|inactive)[^>]*>[\s\S]*?<span>([\s\S]*?)</span>', block)
-            if "/internship/" in link and not re.search(r"intern", title, re.I):
+            if "/internship/" in link and not re.search(r"\bintern", title, re.I):
                 title = f"{title} Intern"  # Internshala lists internships by field only ("Machine Learning")
             if "work from home" in loc.lower():
                 loc = "Remote (Work from home)"

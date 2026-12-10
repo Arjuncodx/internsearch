@@ -3,7 +3,7 @@ import re
 from .common import CONFIG, MASTER
 from .llm import ask_json
 
-SCORING_VERSION = 4  # bump when scoring rules change: older scores are redone by pipeline.score()
+SCORING_VERSION = 5  # bump when scoring rules change: older scores are redone by pipeline.score()
 COMPANY_TYPES = ("ai_company", "startup", "product_midsize", "big_it_services", "big_tech", "conglomerate", "other")
 
 
@@ -46,6 +46,7 @@ FIELDS = """{{"score": 0-100 (how well the candidate fits AND has a real chance;
  "company_type": one of "ai_company" | "startup" | "product_midsize" | "big_it_services" | "big_tech" | "conglomerate" | "other" (ai_company = AI/ML/data is the core product; startup = roughly under 500 people / funded young company),
  "not_a_job": true for courses, trainings, bootcamps, paid programs, or any listing that charges the candidate,
  "fee_required": true if the candidate must pay ANY money (registration/training/kit/certificate/deposit) at any stage,
+ "training_company": true if the employer is a training institute, ed-tech/course seller, coaching centre, placement agency or "virtual internship"/certificate provider (CodSoft, Oasis Infobyte, Corizo style), OR the listing is really a learning program (curriculum, cohort, mentorship-as-the-product, certificate as the main reward, open to "freshers and experienced", generic AI-written posting from a company with no real product) rather than paid work on the company's own product, even if no fee is written,
  "cgpa_cutoff": the minimum CGPA out of 10 stated in the posting as a number, else null (convert a % cutoff by dividing by 10),
  "applicants": number of applicants if the text states it, else null,
  "work_mode": "remote" | "hybrid" | "onsite",
@@ -127,6 +128,8 @@ def _post(job, res):
     reject = ""
     if res.get("not_a_job"):
         cap, reason, reject = 0, "course/paid program, not a job", "course/paid program (AI check)"
+    if res.get("training_company"):
+        cap, reject = 0, reject or "course/training company or certificate internship (AI check)"
     if res.get("fee_required"):
         cap, reject = 0, "asks candidate to pay (AI check)"
     if res.get("suspicious"):

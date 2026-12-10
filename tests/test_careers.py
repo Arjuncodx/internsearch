@@ -238,7 +238,7 @@ def test_crawl_reads_board_and_schedules_next_check():
     use(FakeWeb({"https://api.lever.co/v0/postings/acme": LEVER_JOBS}))
     jobs = careers_crawl.crawl(con, max_companies=10, minutes=1, workers=2)
     titles = sorted(j["title"] for j in jobs)
-    assert titles == ["Data Scientist", "Machine Learning Intern"]  # role filter only; location is checked later
+    assert titles == ["Machine Learning Intern"]  # role filter + open to India (the Berlin role is dropped)
     assert all(j["source"] == "careers:lever" and j["company"] == "Acme" for j in jobs)
     row = con.execute("SELECT * FROM companies WHERE key='lever:acme'").fetchone()
     assert row["openings"] == 3 and row["relevant"] == 2 and row["india"] == 1
@@ -268,7 +268,7 @@ def test_crawl_survives_a_broken_site():
     use(FakeWeb({"https://api.lever.co/v0/postings/acme": LEVER_JOBS,
                  "https://boards-api.greenhouse.io/v1/boards/boom/jobs": explode}))
     jobs = careers_crawl.crawl(con, max_companies=10, minutes=1, workers=2)
-    assert len(jobs) == 2
+    assert len(jobs) == 1  # the Chennai intern; the Berlin role is not open to India
     assert con.execute("SELECT fails FROM companies WHERE key='greenhouse:boom'").fetchone()[0] == 1
 
 
@@ -358,6 +358,89 @@ def test_telegram_failure_retries_next_run():
     finally:
         report.telegram = real
         os.environ.pop("TELEGRAM_BOT_TOKEN"), os.environ.pop("TELEGRAM_CHAT_ID")
+
+
+def _post(company, title, desc="", pay=""):
+    return {"company": company, "title": title, "description": desc, "pay": pay, "location": "Remote"}
+
+
+def test_course_sellers_and_certificate_mills_are_dropped():
+    from hunter.filtering import course_check, check
+    bad = [_post("MHTECHIN", "Junior Data Analyst"),                              # blocklist
+           _post("Codsoft", "Python Development Intern"),
+           _post("Skyline Training Institute", "Machine Learning Intern"),       # name says training
+           _post("DataMinds Academy", "AI Intern"),
+           _post("Career Solutions", "Data Science Intern"),                      # placement outfit
+           _post("Hope Behind Tails Foundation", "AI Intern", "Stipend/salary: Unpaid", "unpaid"),  # NGO certificate mill
+           _post("Acme AI", "ML Intern", "Our 8-week curriculum covers Python and ML."),
+           _post("Acme AI", "ML Intern", "Training cum internship with live projects."),
+           _post("Acme AI", "ML Intern", "A two-month program for participants, mentorship by experts, with assignments."),
+           ]
+    for job in bad:
+        assert not course_check(job)[0], job
+        assert not check({**job, "posted_at": "", "source": "internshala"})[0], job
+    good = [_post("Acme Machine Learning Labs", "ML Intern", "Open to currently enrolled students. Stipend 20000."),
+            _post("Sarvam AI", "AI Research Intern", "Work on LLM evaluation with the research team."),
+            _post("Akshaya Patra Foundation", "Data Analyst Intern", "Stipend: Rs 15,000/month", "Rs 15,000/month"),
+            _post("Acme AI", "ML Intern", "We will never ask for a curriculum fee."),  # negated
+            ]
+    for job in good:
+        assert course_check(job)[0], (job, course_check(job))
+
+
+def test_ai_check_rejects_training_companies():
+    from hunter import scoring
+    job = {"id": "x", "company": "Zenotalent", "title": "AI Intern", "location": "Remote", "description": ""}
+    res = scoring._post(job, {"score": 95, "reason": "fits", "training_company": True})
+    assert res["score"] == 0 and "course" in res["reject"]
+    assert scoring._post(job, {"score": 95, "reason": "fits"})["reject"] == ""
+
+
+def test_careers_openings_must_be_open_to_india():
+    from hunter.sources.careers_crawl import for_india
+    assert for_india({"title": "ML Intern", "location": "Bengaluru, Karnataka"}, False)[0]
+    assert for_india({"title": "ML Intern", "location": "Remote"}, True)[0]           # Indian company, remote
+    assert for_india({"title": "ML Intern", "location": ""}, True)[0]
+    assert not for_india({"title": "Data Engineer", "location": "Remote"}, False)[0]  # US company "remote"
+    assert not for_india({"title": "Junior Data Analyst – Latin America", "location": "Global - Remote"}, True)[0]
+    assert not for_india({"title": "Data Analyst", "location": "Remote (US)"}, True)[0]
+    assert not for_india({"title": "Data Analyst", "location": "London, UK"}, True)[0]
+
+
+def test_crawl_drops_foreign_only_remote_roles():
+    con = fresh_db()
+    dc.add_board(con, "lever", "usco", "US Co", origin="test")
+    use(FakeWeb({"https://api.lever.co/v0/postings/usco": [
+        {"text": "Machine Learning Intern", "hostedUrl": "https://jobs.lever.co/usco/1", "categories": {"location": "Remote"},
+         "descriptionPlain": "ML", "createdAt": 1765000000000},
+        {"text": "Data Scientist", "hostedUrl": "https://jobs.lever.co/usco/2", "categories": {"location": "New York, NY"},
+         "descriptionPlain": "DS", "createdAt": 1765000000000}]}))
+    assert careers_crawl.crawl(con, max_companies=10, minutes=1, workers=1) == []
+
+
+def test_commoncrawl_reads_older_snapshots_and_resumes():
+    con = fresh_db()
+    snaps = ["https://index.commoncrawl.org/CC-MAIN-2026-47-index", "https://index.commoncrawl.org/CC-MAIN-2026-43-index"]
+    got = {snaps[0]: ["https://acme.keka.com/careers/jobdetails/1"],
+           snaps[1]: ["https://acme.keka.com/careers/", "https://beta.keka.com/careers/jobdetails/7"]}
+    calls = []
+
+    def fake_get(url, params=None, **kw):
+        calls.append((url, params["page"]))
+        if params["page"] > 0:
+            return Resp(400, "")
+        return Resp(200, "\n".join(json.dumps({"url": u}) for u in got[url]))
+    real_get, real_cols, real_sleep = dc.requests.get, dc._cc_collections, dc.time.sleep
+    dc.requests.get, dc._cc_collections, dc.time.sleep = fake_get, (lambda: snaps), (lambda s: None)
+    try:
+        n = dc.from_commoncrawl(con, targets=["keka"], max_pages=5)
+        assert n == 2  # acme from the newest snapshot, beta only from the older one
+        assert {r["key"] for r in con.execute("SELECT key FROM companies")} == {"keka:acme", "keka:beta"}
+        before = len(calls)
+        assert dc.from_commoncrawl(con, targets=["keka"], max_pages=5) == 0
+        assert len(calls) == before  # both snapshots remembered: nothing asked again
+    finally:
+        dc.requests.get, dc._cc_collections, dc.time.sleep = real_get, real_cols, real_sleep
 
 
 if __name__ == "__main__":

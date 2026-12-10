@@ -11,6 +11,11 @@ web app at http://127.0.0.1:8000.
 2. **Filter** (rules first, then an AI check): drops listings that ask you to pay, courses dressed up as internships,
    scam signs, CGPA cut-offs above yours, 3+ years experience, senior titles and postings older than 21 days.
    A company caught charging fees is blocked completely.
+   **Course sellers** are dropped even when no fee is written: training institutes, ed-techs, placement agencies and
+   "virtual internship" certificate providers (a blocklist in `config.yaml` `paid_course_filter`, plus company names
+   with words like Training, Academy or Institute), NGO "foundations" offering unpaid certificate internships, and
+   postings that read like a course (curriculum, batches, seats). The AI check also rejects any listing it judges to be
+   a course or certificate program.
    **Location**: on-site/hybrid only in South India (Tamil Nadu, Karnataka, Kerala, Telangana, Andhra Pradesh, Puducherry);
    remote from anywhere, except remote jobs limited to residents of another country.
 3. **De-duplicate**: the same job on several sites is handled once (company + role, ignoring "Pvt Ltd", "(Remote)" etc.).

@@ -112,12 +112,68 @@ SCAM = re.compile(
 UNPAID = re.compile(r"\bunpaid\b|\bno\s+stipend\b|\bwithout\s+stipend\b|\bstipend\s*:\s*(?:nil|none|0)\b|\bvolunteer(?:ing)?\s+(?:role|position|opportunity)\b", re.I)
 
 
+# Training institutes, ed-techs, placement outfits and certificate mills that post "internships" to sell courses.
+COURSE_COMPANY = re.compile(
+    r"\b(trainings?|academy|academi|institute|edu(?:tech|cation|cations|care|verse|hub|nest)?|e-?learning|"
+    r"learnings?|skills?|skilling|upskill\w*|courses?|tutorials?|coaching|classes|bootcamps?|certif\w*|"
+    r"careers?|placements?|internships?|interns|mentors?|mentorship|campus|talent\s*(?:hub|hunt|bridge)|"
+    r"job\s*(?:hub|point|guru|seekers?)|jobs|hiring\s*(?:hub|point)|recruit\w*|staffing|manpower|consultancy\s+services)\b", re.I)
+_REAL_LEARNING = re.compile(r"\b(machine|deep|reinforcement|federated)\s+learning\b", re.I)
+NGO = re.compile(r"\b(foundation|trust|ngo|charitable|welfare|society|sansthan|samiti|seva|mission)\b", re.I)
+# A "program" for "participants" with a curriculum, batches and seats is a course, whatever its title says.
+COURSE_STRONG = re.compile(
+    r"\bcurriculum\b|\bsyllabus\b|\benrol?l\s+(?:now|today|in\s+(?:the|our)\s+(?:course|program))\b"
+    r"|\bbatch\s+(?:starts?|begins?|commences?)\b|\b(?:limited|few)\s+seats\b|\bseats?\s+(?:are\s+)?(?:limited|filling)\b"
+    r"|\blive\s+(?:classes|lectures)\b|\bcourse\s+(?:fee|duration|modules?)\b"
+    r"|\bpay\s+after\s+placement\b|\bincome\s+share\s+agreement\b|\bupskilling\s+program\b"
+    r"|\btraining\s*(?:\+|cum|and|&)\s*internship\b|\binternship\s*(?:\+|cum|and|&)\s*training\b"
+    r"|\bcertificate\s+(?:on|upon|after)\s+(?:successful\s+)?completion\s+of\s+(?:the\s+)?(?:course|training|program)", re.I)
+COURSE_SOFT = re.compile(
+    r"\blearning[- ]oriented\b|\b(?:program|internship)\s+(?:is\s+)?designed\s+(?:for|to)\b|\bmentor(?:ship|-led|ed)\b"
+    r"|\bhands[- ]on\s+training\b|\blearn\s+(?:from\s+)?(?:industry\s+)?experts\b|\bmodules?\b|\bweek(?:ly)?\s+\d+\b"
+    r"|\b(?:two|three|one|1|2|3)[- ]month\s+program\b|\bcertificate\s+of\s+completion\b|\bstrengthen\s+their\b"
+    r"|\bopen\s+to\s+(?:all\s+)?(?:freshers\s+and\s+experienced|students\s+and\s+professionals)\b|\bself[- ]paced\b"
+    r"|\bparticipants?\b|\brecorded\s+(?:lectures|sessions|videos)\b|\btraining\s+(?:modules?|content)\b"
+    r"|\bproject[- ]based\s+learning\b|\bassignments?\b|\bdoubt\s+(?:clearing|sessions?)\b|\bplacement\s+assistance\b", re.I)
+
+
+def _blocked_company(company):
+    names = [str(n).lower() for n in ((CONFIG.get("paid_course_filter") or {}).get("companies") or [])]
+    c = (company or "").lower()
+    return any(n and re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", c) for n in names)
+
+
+def course_check(job):
+    """(False, why) for course sellers and certificate mills posing as internships, even when no fee is written."""
+    company, title = job.get("company") or "", job.get("title") or ""
+    desc = (job.get("description") or "")[:8000]
+    if _blocked_company(company):
+        return False, "course/training company (blocklist)"
+    if COURSE_COMPANY.search(_REAL_LEARNING.sub(" ", company)):
+        return False, "course/training/placement company"
+    pay = f"{job.get('pay') or ''} {desc[-400:]}".lower()
+    if NGO.search(company) and (UNPAID.search(pay) or "unpaid" in pay or "not listed" in pay or "stipend" not in pay):
+        return False, "NGO certificate internship (unpaid)"
+    m = COURSE_STRONG.search(desc)
+    if m:
+        before = desc[max(0, m.start() - 40):m.start()].lower()
+        if not re.search(r"\b(no|not|never|without)\b[^.]*$", before):
+            return False, f"course/training program ('{m.group(0)[:30]}')"
+    soft = {x.group(0).lower() for x in COURSE_SOFT.finditer(desc)}
+    if len(soft) >= 3:
+        return False, f"course/training program ({', '.join(sorted(soft)[:3])})"
+    return True, ""
+
+
 def scam_check(job):
-    """(False, why) for fee-charging / course / scam listings. Rules only; Gemini double-checks later.
+    """(False, why) for fee-charging / course / scam listings. Rules only; the AI double-checks later.
     Unpaid and paid internships are both fine: only listings that ask YOU to pay are blocked."""
     title, desc = job.get("title") or "", (job.get("description") or "")[:8000]
     if COURSE_TITLE.search(title):
         return False, "course/training, not a job"
+    ok, why = course_check(job)
+    if not ok:
+        return False, why
     for src in (title, desc):
         for m in FEE.finditer(src):
             before = src[max(0, m.start() - 40):m.start()].lower()
@@ -275,7 +331,7 @@ def check(job):
     m = TITLE_YEARS.search(job.get("title") or "")
     if m and int(m.group(1) or m.group(2)) >= 3:
         return False, f"needs {m.group(1) or m.group(2)}+ years"
-    if re.search(r"(ii|iii|iv)", (job.get("title") or "").lower()):
+    if re.search(r"\b(ii|iii|iv)\b", (job.get("title") or "").lower()):
         return False, "senior/excluded title"
     if listing_page(job.get("company"), job.get("title")):
         return False, "listing page, not a job"

@@ -9,7 +9,10 @@ web app at http://127.0.0.1:8000.
 ## The hourly cycle
 1. **Find**: checks every source below.
 2. **Filter** (rules first, then an AI check): drops listings that ask you to pay, courses dressed up as internships,
-   scam signs, CGPA cut-offs above yours, 3+ years experience, senior titles and postings older than 21 days.
+   scam signs, CGPA cut-offs above yours, senior titles and postings older than 21 days.
+   **Fresher-only**: a job asking for 1+ years of experience is dropped ("0-2 years", "freshers welcome" and
+   "2026 batch" are kept; internships may ask for 1 year, not 2+), as are titles above entry level (SDE 2, SDET 3,
+   Engineer II, L3). The AI check also rejects any full-time role a fresh graduate couldn't realistically get.
    A company caught charging fees is blocked completely.
    **Course sellers** are dropped even when no fee is written: training institutes, ed-techs, placement agencies and
    "virtual internship" certificate providers (a blocklist in `config.yaml` `paid_course_filter`, plus company names

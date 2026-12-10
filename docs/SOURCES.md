@@ -14,9 +14,12 @@ Code: `hunter/sources/careers_crawl.py`, `discover_companies.py`, `ats.py` and `
    - the paths `/careers`, `/jobs`, `/join-us`;
    - `sitemap.xml`.
 3. Up to 1,500 due companies are checked within 10 minutes, most promising first.
-4. Only openings you can take are kept: located in India, or remote at a company that hires in India.
+4. Board jobs listed without a description (Zoho Recruit, Freshteam, Workable, Breezy) and new openings on a company's own
+   page are opened one by one (up to 10 per company per check), so "2+ years required" or "course fee" can be seen.
+   Small Indian companies are checked before foreign boards.
+5. Only openings you can take are kept: located in India, or remote at a company that hires in India.
    A "Remote" role at a US company with no Indian openings, or a title naming another region ("Latin America", "EMEA"), is dropped.
-5. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
+6. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
    The website has a **Careers pages** tab with these openings and the crawler's counts.
 
 **How often a company is re-checked**
@@ -81,6 +84,10 @@ Thousands of companies are covered over a few days.
 | Wikidata query service | ~390 Indian software / IT companies with a website | thin on small firms |
 | GitHub `hemanth/bangalore-startups` `startups.json` | 1,788 Bangalore startups | old list; dead sites are dropped after a check |
 | GitHub `amit0rana/Indian-Startups`, `rideIT/IndianStartUpsHiring` | ~250 links | small, older lists |
+| GitHub `harshamv/Bangalore-startups-companies-list` | ~600 Bangalore startups | HTML links in the README |
+| GitHub `AshutoshMore142k4/pune_hiring_startups` `seed/companies.csv` | ~45 Pune startups | has careers URLs and job-board slugs |
+| Fliar BI `Busineessfree/india-startup-funding` sample CSV | ~2,160 funded Indian startups (2015-2026), with city | CC BY-NC 4.0, attribution "Fliar BI"; personal, non-commercial use |
+| Common Crawl `careers.kula.ai/*` | Kula (Indian ATS) hosted careers pages | read as careers pages |
 | GitHub `pHequals7/isjb` `data/*.json` | ~490 VC-backed Indian startups (Accel, Peak XV, Lightspeed, Nexus, Bessemer, GC, Blume) | has domains |
 | Common Crawl URL index (`index.commoncrawl.org`) | Nov 2026 snapshot: ~220 Keka, ~100 Freshteam, ~16 + 57 Zoho Recruit boards; plus Lever, Greenhouse, Ashby... | reads the 12 newest snapshots, newest first (each one caught different companies); often overloaded (502/504), so it retries and every finished board/snapshot pair is remembered, so later runs carry on |
 

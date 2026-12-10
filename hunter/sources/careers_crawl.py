@@ -104,23 +104,68 @@ def read_page(row, known_ids):
         for title, link in links:
             j = ats._job("page", company, title, "", link, "", "")
             j["id"] = job_id(link, company, title)
-            if _relevant(j) and j["id"] not in known_ids and opened < int(CFG.get("details_per_page", 5)):
+            if _relevant(j) and j["id"] not in known_ids and opened < int(CFG.get("details_per_page", 10)):
                 opened += 1  # open new openings in your roles for location, date and description
-                d = polite.get(link)
-                if d is not None and d.status_code == 200:
-                    found = list(ats.jsonld_jobs(d.text))
-                    if found:
-                        jj = ats.jsonld_to_job(found[0], link, company, city)
-                        jj["id"], jj["url"] = j["id"], link
-                        j = jj
-                    else:
-                        j["description"] = strip_html(d.text)[:6000]
+                j = open_details(j, company, city)
             if not j["location"] and city:
                 j["location"] = city
                 j["description"] = (f"(Location not stated on the careers page; the company is based in {city}.)\n"
                                     + (j["description"] or ""))
             jobs.append(j)
     return jobs, et, lm, h, "page"
+
+
+def _zoho_detail(page):
+    """Zoho Recruit job pages carry the job as JavaScript-escaped JSON ("\x22Job_Description\x22:\x22...")."""
+    if "Job_Description" not in page or "zohorecruit" not in page:
+        return ""
+    t = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), page)
+    t = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), t)
+    t = t.replace("\\\\", "\\").replace('\\"', '"').replace("\\/", "/").replace("\\-", "-")
+    m = re.search(r'"Job_Description"\s*:\s*"([\s\S]*?)"\s*,\s*"[A-Z][A-Za-z_]+"\s*:', t)
+    if not m:
+        return ""
+    exp = re.search(r'"Work_Experience"\s*:\s*"([^"]*)"', t)
+    text = strip_html(m.group(1).replace('\\"', '"').replace("\\n", "\n").replace("\\t", " "))
+    text = re.sub(r"\\(\W)", r"\1", text)
+    return (f"Experience: {exp.group(1)}\n" if exp else "") + text
+
+
+def open_details(j, company, city=""):
+    """Open one job's own page and fill in what the listing left out: description (needed to see "2+ years
+    required"), location and date. Uses the page's JobPosting data when it has it, else the page text."""
+    d = polite.get(j["url"])
+    if d is None or d.status_code != 200:
+        return j
+    found = list(ats.jsonld_jobs(d.text))
+    if found:
+        jj = ats.jsonld_to_job(found[0], j["url"], company, city)
+        jj["id"], jj["url"], jj["source"] = j["id"], j["url"], j["source"]
+        jj["title"] = j["title"] or jj["title"]
+        jj["location"] = jj["location"] or j["location"]
+        jj["posted_at"] = jj["posted_at"] or j["posted_at"]
+        return jj
+    zoho = _zoho_detail(d.text)
+    if zoho:
+        j["description"] = zoho[:6000]
+        return j
+    body = re.sub(r"<(script|style|nav|header|footer)[^>]*>[\s\S]*?</(?:script|style|nav|header|footer)>", " ", d.text,
+                  flags=re.I)
+    j["description"] = strip_html(body)[:6000]
+    return j
+
+
+def _deepen(jobs, row, known_ids):
+    """Board jobs that came without a description (Zoho Recruit, Freshteam, Workable, Breezy lists): open the new
+    ones in your roles, so the experience and course checks can read them."""
+    budget = int(CFG.get("details_per_page", 10))
+    for i, j in enumerate(jobs):
+        if budget <= 0:
+            break
+        if len(j.get("description") or "") < 200 and j.get("url") and j["id"] not in known_ids and _relevant(j):
+            budget -= 1
+            jobs[i] = open_details(j, row["name"] or j.get("company") or "", row["city"] or "")
+    return jobs
 
 
 # ---------------------------------------------------------------- one company
@@ -148,6 +193,8 @@ def check(row, known_ids):
         else:
             jobs = ats.read(row["ats"], row["ats_slug"], row["name"] or "")
             out["note"] = row["ats"] if jobs is not None else f"{row['ats']} board not found or not readable"
+            if jobs:
+                jobs = _deepen(jobs, row, known_ids)
         if jobs is not None:
             for j in jobs:
                 if not j["company"] or j["company"] == row["ats_slug"]:
@@ -202,10 +249,17 @@ def _schedule(con, row, res):
 
 
 # ---------------------------------------------------------------- one run
+# Small Indian companies first: Indian job-board systems, Indian company lists, companies known to be in India.
+# European boards found in the web index (Personio, Teamtailor...) wait behind them.
+_INDIAN_FIRST = ("(country='India' OR ats IN ('keka','zoho','zohocom','freshteam') OR origin IN "
+                 "('yc','wikidata','github_list','companies.yaml','config.yaml','commoncrawl:kula'))")
+
+
 def due(con, limit):
     now = now_ist().isoformat()
     tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
-                             ORDER BY relevant_ever DESC, india DESC, (last_checked='') DESC, next_check LIMIT ?""",
+                             ORDER BY relevant_ever DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
+                             (last_checked='') DESC, next_check LIMIT ?""",
                           (now, limit)).fetchall()
     # websites without a known careers page: new ones first, then ones whose last search failed long enough ago
     new_sites = con.execute("""SELECT * FROM companies WHERE status='new' OR (status='no_careers' AND next_check<=?)

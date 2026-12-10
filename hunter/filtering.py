@@ -26,11 +26,32 @@ def title_ok(title):
     return True, ""
 
 
-def experience_ok(text):
-    for m in EXP.finditer(text or ""):
-        if int(m.group(1)) >= 3:
-            return False, f"needs {m.group(1)}+ years"
+EXP_MIN = re.compile(r"(?:minimum|min\.?|at\s+least|atleast)\s+(?:of\s+)?(\d+)\s*\+?\s*(?:years?|yrs?)", re.I)
+EXP_SHORT = re.compile(r"(?:experience|exp)\s*[:\-–]?\s*(\d+)\s*(?:\+|-|–|to)?\s*\d*\s*(?:years?|yrs?)", re.I)
+FRESHER_OK = re.compile(r"\bfreshers?\b(?!\s+(?:not|need\s+not)\b)|\bnew\s+grad|\b(?:recent|fresh)\s+graduates?\b|\b0\s*(?:-|–|to)\s*\d+\s*(?:years?|yrs?)"
+                        r"|\bno\s+(?:prior\s+)?(?:work\s+)?experience\s+(?:is\s+)?(?:required|needed)|\bentry[- ]level\b|\b20(?:25|26|27)\s+(?:batch|graduates?|pass[- ]?outs?)", re.I)
+# "SDE 2", "SDET 3", "Engineer II", "L3": levels above entry
+TITLE_LEVEL = re.compile(r"\b(?:sde|sdet|swe|engineer|developer|analyst|scientist|programmer)\s*[-–]?\s*(?:[2-9]|ii|iii|iv)\b"
+                         r"|\b(?:level|l)\s*[-–]?\s*[2-9]\b|\bmid[- ]?(?:level|senior)\b|\bexperienced\b", re.I)
+
+
+def experience_ok(text, kind="job"):
+    """You're a fresher: a job that asks for 1+ years is dropped ("0-2 years" and "freshers can apply" are fine).
+    Internships tolerate "1 year of coding experience" but not 2+ years."""
+    text = text or ""
+    limit = 2 if kind == "internship" else 1
+    fresher = bool(FRESHER_OK.search(text))
+    for rx in (EXP, EXP_MIN, EXP_SHORT):
+        for m in rx.finditer(text):
+            n = int(m.group(1))
+            if n >= 3 or (n >= limit and not (fresher and n <= 1)):
+                return False, f"needs {n}+ years"
     return True, ""
+
+
+def level_ok(title):
+    m = TITLE_LEVEL.search(title or "")
+    return (False, f"above entry level ('{m.group(0).strip()}')") if m else (True, "")
 
 
 def region(location):
@@ -335,7 +356,9 @@ def check(job):
         return False, "senior/excluded title"
     if listing_page(job.get("company"), job.get("title")):
         return False, "listing page, not a job"
-    for fn, arg in ((title_ok, job["title"]), (scam_check, job), (experience_ok, job["description"][:4000]),
+    kind = job.get("kind") or job_kind(job["title"], job["description"])
+    for fn, arg in ((title_ok, job["title"]), (level_ok, job["title"]), (scam_check, job),
+                    (lambda t: experience_ok(t, kind), job["description"][:6000]),
                     (academic_ok, job["description"][:8000])):
         ok, why = fn(arg)
         if not ok:

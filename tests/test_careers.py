@@ -463,6 +463,81 @@ def test_commoncrawl_reads_older_snapshots_and_resumes():
         dc.requests.get, dc._cc_collections, dc.time.sleep = real_get, real_cols, real_sleep
 
 
+def test_csv_and_html_company_lists():
+    con = fresh_db()
+    real = dc.requests.get
+    pages = {"https://l/pune.csv": "name,website,careers_url,ats,ats_slug\n"
+                                   "Druva,https://www.druva.com,https://www.druva.com/careers,greenhouse,druva\n"
+                                   "Icertis,https://www.icertis.com,https://www.icertis.com/careers/,,\n",
+             "https://l/funding.csv": "company_name,company_domain,city\nPurplle,purplle.com,Mumbai\n",
+             "https://l/blr.md": '<li><strong><a href="http://sharechat.com">ShareChat</a>: </strong>social</li>'}
+    dc.requests.get = lambda url, **kw: Resp(200, pages[url], url)
+    old = dc.CFG.get("github_lists")
+    dc.CFG["github_lists"] = list(pages)
+    try:
+        assert dc.from_github_lists(con) == 4
+    finally:
+        dc.requests.get = real
+        dc.CFG["github_lists"] = old
+    keys = {r[0] for r in con.execute("SELECT key FROM companies")}
+    assert keys == {"greenhouse:druva", "site:icertis.com", "site:purplle.com", "site:sharechat.com"}
+    assert con.execute("SELECT city FROM companies WHERE key='site:purplle.com'").fetchone()[0] == "Mumbai"
+
+
+def test_fresher_only_experience_rules():
+    from hunter.filtering import experience_ok, level_ok, check
+    for text in ("Requires 2+ years of experience in Python.", "1-3 years of relevant experience",
+                 "Minimum 1 year in backend development", "Experience: 2 - 5 Years", "at least 3 years"):
+        assert not experience_ok(text, "job")[0], text
+    for text in ("Freshers welcome. 0-1 years of experience.", "Experience: 0-2 years", "No experience required.",
+                 "2026 batch graduates; 1 year of experience is a plus for freshers"):
+        assert experience_ok(text, "job")[0], text
+    assert experience_ok("1 year of coding experience (projects count)", "internship")[0]
+    assert not experience_ok("2+ years of experience", "internship")[0]
+    for title in ("SDET 3 - Model Evaluation", "SDE 2", "Data Scientist - 2", "Software Engineer II", "ML Engineer L3",
+                  "Experienced Python Developer"):
+        assert not level_ok(title)[0], title
+    for title in ("SDE 1", "Software Engineer I", "ML Intern", "AI Engineer (Fresher)", "Python Developer 2026 batch"):
+        assert level_ok(title)[0], title
+    job = {"company": "Acme", "title": "AI Engineer", "location": "Bengaluru", "source": "careers:lever",
+           "posted_at": "", "description": "We need 2+ years of experience building LLM apps."}
+    assert check(job) == (False, "needs 2+ years")
+
+
+def test_ai_check_drops_jobs_not_open_to_freshers():
+    from hunter import scoring
+    job = {"id": "x", "company": "Acme", "title": "Backend Engineer", "location": "Bengaluru", "description": ""}
+    assert "not open to freshers" in scoring._post(job, {"score": 90, "fresher_ok": False})["reject"]
+    assert "2+ years" in scoring._post(job, {"score": 90, "fresher_ok": True, "min_years": 2})["reject"]
+    assert scoring._post(job, {"score": 90, "fresher_ok": True, "min_years": 0})["reject"] == ""
+    intern = {**job, "title": "Backend Intern"}
+    assert scoring._post(intern, {"score": 90, "fresher_ok": False, "min_years": 0})["reject"] == ""
+
+
+def test_board_jobs_without_description_are_opened():
+    con = fresh_db()
+    dc.add_board(con, "freshteam", "acme", "Acme", origin="test")
+    listing = ('<a href="/jobs/ab12/ml-intern" class="heading" data-portal-location="Chennai" '
+               'data-portal-remote-location=false><div class="job-title">ML Intern</div></a>'
+               '<a href="/jobs/cd34/hr-executive" class="heading" data-portal-location="Chennai" '
+               'data-portal-remote-location=false><div class="job-title">HR Executive</div></a>')
+    detail = ('<script type="application/ld+json">{"@type": "JobPosting", "title": "ML Intern", '
+              '"description": "Build RAG pipelines with Python. Stipend 20000.", "datePosted": "2026-12-01", '
+              '"jobLocation": {"address": {"addressLocality": "Chennai", "addressCountry": "India"}}}</script>')
+    web = use(FakeWeb({"https://acme.freshteam.com/jobs": listing, "https://acme.freshteam.com/jobs/ab12/ml-intern": detail}))
+    jobs = careers_crawl.crawl(con, max_companies=10, minutes=1, workers=1)
+    assert [j["title"] for j in jobs] == ["ML Intern"]
+    assert "RAG pipelines" in jobs[0]["description"]
+    assert not any("hr-executive" in u for _, u, _ in web.calls)  # only openings in your roles are opened
+
+
+def test_zoho_job_page_description_is_decoded():
+    page = ('<html>zohorecruit<script>var d = "{\\x22Job_Description\\x22:\\x22<p>Build ML models.\\u2019s '
+            '2+ years<\\/p>\\x22,\\x22Work_Experience\\x22:\\x221-3 years\\x22,\\x22City\\x22:\\x22Pune\\x22}";</script>')
+    text = careers_crawl._zoho_detail(page)
+    assert text.startswith("Experience: 1-3 years") and "Build ML models" in text and "2+ years" in text
+
+
 if __name__ == "__main__":
     real_request = polite.request
     failed = 0

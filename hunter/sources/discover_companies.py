@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from ..common import COMPANIES, CONFIG, ROOT, log, now_ist
+from ..common import COMPANIES, CONFIG, ROOT, log, now_ist, strip_html
 from ..db import meta_get, meta_set
 from . import ats, polite
 
@@ -131,13 +131,21 @@ def from_wikidata(con):
     return n
 
 
+_NOT_COMPANY_SITES = (
+    "github.com", "githubusercontent.com", "github.io", "wikipedia.org", "twitter.com", "x.com", "linkedin.com",
+    "facebook.com", "instagram.com", "youtube.com", "youtu.be", "medium.com", "crunchbase.com", "tracxn.com",
+    "angel.co", "wellfound.com", "google.com", "goo.gl", "apple.com", "producthunt.com", "ycombinator.com",
+    "shields.io", "imgur.com", "notion.so", "bit.ly", "t.co", "yourstory.com", "inc42.com", "economictimes.com",
+    "indiatimes.com", "techcrunch.com", "fliarbi.com", "projectstartups.com", "quora.com", "reddit.com")
+
+
 def from_github_lists(con):
     """Public lists of Indian startups on GitHub (raw markdown/JSON): every external link that looks like a company
     website. Configure more in careers_crawl.github_lists."""
     n = 0
-    skip = re.compile(r"github|wikipedia|twitter|x\.com|linkedin|facebook|instagram|youtube|medium\.com|crunchbase|"
-                      r"tracxn|angel\.co|wellfound|google|apple\.com|play\.google|producthunt|ycombinator|"
-                      r"shields\.io|img\.|imgur|notion\.so|bit\.ly|t\.co|yourstory|inc42|economictimes|techcrunch", re.I)
+    def skip(link):  # not a company website: match whole domains ("t.co" must not hit "sharechat.com")
+        dom = domain_of(link)
+        return any(dom == d or dom.endswith("." + d) for d in _NOT_COMPANY_SITES)
     for url in CFG.get("github_lists") or []:
         try:
             r = requests.get(url, headers=API_UA, timeout=60)
@@ -160,14 +168,45 @@ def from_github_lists(con):
                         if site and "://" not in site:
                             site = "https://" + site
                         pairs.append((c.get("name") or "", site))
-        except ValueError:  # markdown: [Name](https://site)
-            pairs = re.findall(r"\[([^\]]{2,60})\]\((https?://[^)\s]+)\)", r.text)
-        for name, link in pairs:
-            if not link or skip.search(link) or " " in link.strip():
+        except ValueError:
+            pairs = _csv_pairs(r.text) if url.lower().endswith(".csv") else []
+            if not pairs:  # markdown [Name](https://site) and HTML <a href="https://site">Name</a>
+                pairs = re.findall(r"\[([^\]]{2,60})\]\((https?://[^)\s]+)\)", r.text)
+                pairs += [(strip_html(t), h) for h, t in
+                          re.findall(r"<a\s[^>]*href=[\"'](https?://[^\"']+)[\"'][^>]*>([\s\S]{2,120}?)</a>", r.text, re.I)]
+        for item in pairs:
+            name, link, city = (tuple(item) + ("",))[:3]
+            if not link or " " in link.strip() or skip(link):
                 continue
-            n += add_site(con, link, re.sub(r"[*_`]", "", name).strip(), "github_list")
+            n += add_site(con, link, re.sub(r"[*_`]", "", name).strip(), "github_list", city, "India" if city else "")
     con.commit()
     return n
+
+
+def _csv_pairs(text):
+    """CSV with a name column and a website (or careers page) column -> [(name, url)]. A careers URL that is a
+    job board is linked straight to that board by add_site."""
+    import csv
+    import io
+    out = []
+    try:
+        for row in csv.DictReader(io.StringIO(text)):
+            row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+            name = row.get("name") or row.get("company") or row.get("company_name") or ""
+            board = row.get("careers_url") or ""
+            if row.get("ats") in ats.READERS and row.get("ats_slug"):
+                board = ats.board_url(row["ats"], row["ats_slug"].lower())
+            if board and ats.detect(board)[0]:
+                out.append((name, board))  # already a job board: track it directly
+                continue
+            for col in ("website", "url", "domain", "company_domain", "homepage", "careers_url"):
+                site = row.get(col) or ""
+                if site:
+                    out.append((name, site if "://" in site else "https://" + site, row.get("city") or ""))
+                    break
+    except csv.Error:
+        return []
+    return out
 
 
 # Common Crawl index: every URL it saw under a job-board host -> the board slugs on it.
@@ -177,7 +216,9 @@ CC_TARGETS = {
     "ashby": "jobs.ashbyhq.com/*", "workable": "apply.workable.com/*", "recruitee": "*.recruitee.com",
     "breezy": "*.breezy.hr", "teamtailor": "*.teamtailor.com", "rippling": "ats.rippling.com/*", "bamboohr": "*.bamboohr.com",
     "personio": "*.jobs.personio.de",
+    "kula": "careers.kula.ai/*",  # Indian ATS: hosted pages listing openings as links
 }
+_HOSTED_TARGETS = {"kula"}
 
 
 def _cc_collections():
@@ -244,6 +285,11 @@ def _cc_one(con, name, api, newest, max_pages, deadline):
                 u = json.loads(line).get("url", "")
             except ValueError:
                 continue
+            if board in _HOSTED_TARGETS:
+                hp = ats.hosted_page(u)
+                if hp:
+                    slugs.add(hp)
+                continue
             a, s = ats.detect(u, readable=False)
             if a == board:
                 slugs.add(s)
@@ -252,7 +298,10 @@ def _cc_one(con, name, api, newest, max_pages, deadline):
         finished = True  # read every page allowed
     n = 0
     for s in slugs:
-        if board in ats.READERS:
+        if board in _HOSTED_TARGETS:  # s is the hosted page URL
+            slug = s.rstrip("/").rsplit("/", 1)[-1]
+            n += add_company(con, f"{board}:{slug}", slug, "", f"commoncrawl:{board}", ats_name="page", careers_url=s)
+        elif board in ats.READERS:
             n += add_board(con, board, s, origin=f"commoncrawl:{board}")
         else:  # hosted careers page (Zoho Recruit, Freshteam...): read as a page
             page = ats.hosted_page(ats.board_url(board, s))

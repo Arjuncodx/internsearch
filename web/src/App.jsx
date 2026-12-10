@@ -7,7 +7,7 @@ import {
 import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, profileSync, shared, toB64 } from "./store.js";
 import Find from "./Find.jsx";
 import { Facts, HowLine, JobRow, KIND, Logo, MainButton, Match, daysOld, isRemote, placeOf, stage } from "./jobui.jsx";
-import CareersBoard, { fromCareers } from "./CareersBoard.jsx";
+import CareersBoard from "./CareersBoard.jsx";
 import Companies, { NotificationBell, ResumeProfile } from "./Intel.jsx";
 
 // ================================================================ data
@@ -808,19 +808,6 @@ function matchApplied(it, jobs) {
   return bestS >= 0.5 ? best : null;
 }
 
-function StatusLine({ ov, running }) {
-  const last = STATIC ? meta().generated_at : ov?.schedule?.last_run;
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-100 bg-[#eef0f8] px-5 pb-3 text-[13px] md:px-8">
-      <span className="inline-flex items-center gap-2 text-slate-700">
-        <span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
-        {running ? "Searching for jobs right now…" : <>Searches automatically every hour{last && <> · last search <b className="font-medium">{ago(last)}</b></>}</>}
-      </span>
-      <span className="inline-flex items-center gap-1.5 text-slate-500"><Lock className="h-3.5 w-3.5" /> Nothing is ever sent without you</span>
-    </div>
-  );
-}
-
 export default function App() {
   const [page, setPage] = useState(() => location.hash.slice(1) || "home");
   const [job, setJob] = useState(null);
@@ -928,52 +915,58 @@ export default function App() {
   const todoN = openJobs.filter((r) => ["email", "question", "opened"].includes(stage(r, opened[r.id]))).length;
   const NAV = [
     ["home", "Home"],
-    ["find", "Find jobs", openJobs.length],
-    ["todo", "To do", todoN],
+    ["find", "Jobs"],
     ["companies", "Companies"],
-    ["careers", "Careers pages", (jobs || []).filter((r) => fromCareers(r) && stage(r, opened[r.id]) !== "applied").length],
-    ["applied", "Applied", (jobs || []).filter((r) => stage(r) === "applied").length],
+    ["todo", "To do", todoN],
+    ["applied", "Applied"],
     ["profile", "Profile"],
     ["autofill", "Autofill", P.ext ? null : "!"],
   ];
+  const navPage = page === "careers" ? "companies" : ["internships", "jobs", "browse"].includes(page) ? "find" : page;
+  const last = STATIC ? meta().generated_at : ov?.schedule?.last_run;
 
   return (
-    <div className="min-h-screen px-0 py-0 md:px-6 md:py-6">
-      <div className="mx-auto max-w-[1440px] overflow-hidden bg-white md:rounded-[32px] md:shadow-sm">
-        <header className="flex flex-wrap items-center gap-3 bg-[#eef0f8] px-5 py-4 md:px-8">
-          <button onClick={() => go("home")} className="mr-auto flex items-center gap-2.5 lg:mr-0 lg:w-48">
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-brand-400 to-brand-600 text-white"><Zap className="h-[18px] w-[18px]" /></div>
-            <span className="text-xl font-semibold tracking-tight text-slate-800">InternSearch</span>
+    <div className="min-h-screen bg-[#f6f7f9]">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-6 px-4 md:h-16 md:flex-nowrap md:px-6">
+          <button onClick={() => go("home")} className="flex h-14 items-center gap-2 md:h-auto">
+            <div className="grid h-8 w-8 place-items-center rounded-lg bg-slate-900 text-white"><Zap className="h-4 w-4" /></div>
+            <span className="text-[17px] font-semibold tracking-tight text-slate-900">InternSearch</span>
           </button>
-          <nav className="scroll-thin order-3 flex w-full gap-1 overflow-x-auto lg:order-none lg:w-auto lg:flex-1 lg:justify-center">
+          <nav className="no-bar order-3 -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto border-t border-slate-100 px-3 md:order-none md:mx-0 md:w-auto md:flex-1 md:border-0 md:px-0">
             {NAV.map(([k, label, n]) => (
               <button key={k} onClick={() => go(k)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-4 py-2 text-[15px] transition ${page === k ? "border-slate-800 font-medium text-slate-900" : "border-transparent text-slate-600 hover:text-slate-900"}`}>
+                className={`relative inline-flex h-11 items-center gap-1.5 whitespace-nowrap px-3 text-[14px] font-medium transition md:h-16 ${navPage === k ? "text-slate-900" : "text-slate-500 hover:text-slate-900"}`}>
                 {label}
-                {n != null && n !== 0 && <span className={`rounded-full px-1.5 text-xs font-semibold tabular-nums ${n === "!" ? "bg-amber-100 text-amber-700" : "bg-white text-slate-600"}`}>{n}</span>}
+                {n != null && n !== 0 && <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-semibold tabular-nums ${n === "!" ? "bg-amber-100 text-amber-700" : "bg-slate-900 text-white"}`}>{n}</span>}
+                {navPage === k && <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-slate-900" />}
               </button>
             ))}
           </nav>
-          <div className="flex items-center gap-2 lg:w-48 lg:justify-end">
+          <div className="ml-auto flex items-center gap-1.5 md:ml-0">
+            <span className="mr-2 hidden items-center gap-1.5 text-[12.5px] text-slate-500 xl:inline-flex" title="Nothing is ever sent without you">
+              <span className={`h-1.5 w-1.5 rounded-full ${running ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
+              {running ? "Searching now…" : last ? `Updated ${ago(last)}` : "Checks every hour"}
+            </span>
             <NotificationBell api={api} isStatic={STATIC} />
-            {!STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Search for new jobs now" disabled={running} onClick={run}><RefreshCw className={`h-[18px] w-[18px] ${running ? "animate-spin" : ""}`} /></button>}
-            {STATIC && <button className="btn-icon !border-slate-300/80 !bg-transparent" title="Lock" onClick={() => { localStorage.removeItem("is_key"); location.reload(); }}><Lock className="h-[18px] w-[18px]" /></button>}
+            {!STATIC && <button className="hdr-icon" title="Search for new jobs now" disabled={running} onClick={run}><RefreshCw className={`h-[17px] w-[17px] ${running ? "animate-spin" : ""}`} /></button>}
+            {STATIC && <button className="hdr-icon" title="Lock" onClick={() => { localStorage.removeItem("is_key"); location.reload(); }}><Lock className="h-[17px] w-[17px]" /></button>}
           </div>
-        </header>
-        <StatusLine ov={ov} running={running} />
-        <main className="min-h-[70vh] px-4 py-6 md:px-6">
-          {page === "companies" && <Companies api={api} act={act} opened={opened} go={go} />}
-          {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />}
-          <div className="mx-auto max-w-5xl md:px-2">
-            {page === "home" && <Home jobs={jobs} ov={ov} stats={stats} P={P} act={act} go={go} opened={opened} pending={pending} />}
-            {["find", "internships", "jobs", "browse"].includes(page) && <Find jobs={jobs} act={act} opened={opened} initialKind={page === "jobs" ? "fresher" : page === "internships" ? "internship" : null} />}
-            {page === "todo" && <Todo jobs={jobs} queues={queues} act={act} opened={opened} />}
-            {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} />}
-            {page === "profile" && <Profile P={P} toast={toast} />}
-            {page === "autofill" && <Autofill P={P} />}
-          </div>
-        </main>
-      </div>
+        </div>
+      </header>
+      <main className="min-h-[70vh] px-4 py-6 md:px-6 md:py-8">
+        {(page === "companies" || page === "careers") && <Companies api={api} act={act} opened={opened} go={go} initialTab={page === "careers" ? "careers" : null}
+          careers={<CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />} />}
+        <div className="mx-auto max-w-5xl md:px-2">
+          {page === "home" && <Home jobs={jobs} ov={ov} stats={stats} P={P} act={act} go={go} opened={opened} pending={pending} />}
+          {["find", "internships", "jobs", "browse"].includes(page) && <Find jobs={jobs} act={act} opened={opened} initialKind={page === "jobs" ? "fresher" : page === "internships" ? "internship" : null} />}
+          {page === "todo" && <Todo jobs={jobs} queues={queues} act={act} opened={opened} />}
+          {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} />}
+          {page === "profile" && <Profile P={P} toast={toast} />}
+          {page === "autofill" && <Autofill P={P} />}
+        </div>
+        <p className="mx-auto mt-10 max-w-5xl text-center text-[12px] text-slate-400"><Lock className="mr-1 inline h-3 w-3" />Nothing is ever sent without you.</p>
+      </main>
       {job && <Panel id={job} onClose={closeJob} act={act} P={P} opened={opened} />}
       <Toast msg={toastMsg} onDone={() => setToast(null)} />
     </div>

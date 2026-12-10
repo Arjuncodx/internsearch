@@ -29,6 +29,8 @@ COLS = ("id, source, company, title, location, url, posted_at, found_at, score, 
         "user_status, user_note, note, needs_info, sent_at, vault_dir, packed_at, draft_id, duration")
 
 app = FastAPI(title="InternSearch", docs_url=None, redoc_url=None, openapi_url=None)
+from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
+app.add_middleware(GZipMiddleware, minimum_size=2000)  # JSON lists shrink ~8x
 
 
 # ---------------------------------------------------------------- password login (when WEB_PASSWORD is set)
@@ -685,13 +687,32 @@ def _listing(base):
 
 
 # ---------------------------------------------------------------- company intelligence
+def _warm_directory():
+    """Score every opening in the background when the server starts, so the first visit is fast."""
+    def go():
+        from . import intel
+        con = connect()
+        try:
+            intel.directory_cached(con, fresh=True)
+        except Exception as e:
+            log.warning("warming the company directory failed: %s", e)
+        finally:
+            con.close()
+    threading.Thread(target=go, daemon=True).start()
+
+
+@app.on_event("startup")
+def _startup_warm():
+    _warm_directory()
+
+
 @app.get("/api/directory")
 def directory_api():
     """Every company with openings (checked employers only), every opening with its match score."""
     from . import intel
     con = connect()
     try:
-        return intel.directory(con)
+        return intel.directory_cached(con)
     finally:
         con.close()
 

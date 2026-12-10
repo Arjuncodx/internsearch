@@ -1,128 +1,139 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, ArrowUpRight, Bell, Briefcase, Building2, Check, CheckCircle2, ChevronRight, Clock, FileUp,
-  Globe, MapPin, Plus, Search, ShieldCheck, Sparkles, X,
+  ArrowLeft, ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, FileUp, Globe, MapPin, Plus, Search, ShieldCheck, X,
 } from "lucide-react";
 
-// ================================================================ Company intelligence
-// Companies -> a company's openings -> one opening's match breakdown -> apply.
-// Data: /api/directory (companies + every open opening with its rule-based match), /api/candidate (your profile),
-// /api/notifications. Match scores come from hunter/matching.py; every number has its parts shown.
+// ================================================================ Companies
+// Data: /api/directory (companies + every open role, compact, with its rule-based match score),
+// /api/openings/{id} (one role's full breakdown and description, loaded when opened), /api/candidate, /api/notifications.
 
 const BAND = {
-  Excellent: "bg-emerald-600 text-white", Strong: "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-600/20",
-  Potential: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20", Low: "bg-slate-100 text-slate-500",
+  Excellent: "bg-emerald-600 text-white",
+  Strong: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/15",
+  Potential: "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/15",
+  Low: "bg-slate-100 text-slate-500",
 };
 const PART = { skills: "Skills", role: "Role", experience: "Experience", location: "Location", education: "Education" };
 const SIZE = ["1-10", "11-50", "51-200", "201-1000", "1000+"];
 const REGION = { south: "South India", india: "Rest of India", other: "Outside India / unknown" };
-const BOARD = { page: "Careers page", keka: "Keka", zoho: "Zoho Recruit", zohocom: "Zoho Recruit", freshteam: "Freshteam",
+const BOARD = { page: "their careers page", keka: "Keka", zoho: "Zoho Recruit", zohocom: "Zoho Recruit", freshteam: "Freshteam",
   greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", recruitee: "Recruitee", breezy: "Breezy",
   teamtailor: "Teamtailor", personio: "Personio", bamboohr: "BambooHR", rippling: "Rippling" };
 
 const ago = (iso) => {
   if (!iso) return "never";
   const m = Math.max(1, Math.round((Date.now() - new Date(iso)) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 43200 ? `${Math.round(m / 1440)} d ago` : new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
+  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 43200 ? `${Math.round(m / 1440)} d ago`
+    : new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const isRemote = (o) => o.work_mode === "remote" || /remote|work from home|anywhere/i.test(o.location || "");
 const place = (o) => (isRemote(o) ? "Remote" : (o.location || "Location not given").split(/;|\|/)[0].split(",").slice(0, 2).join(","));
-const initials = (n) => (n || "?").replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
-const TONES = ["bg-[#e8eefc] text-[#2f4a8a]", "bg-[#e6f4ee] text-[#21614a]", "bg-[#fbeee4] text-[#8a4b21]", "bg-[#f1ecfb] text-[#55388f]", "bg-[#eef1f4] text-[#3c4a5c]"];
-const tone = (n) => TONES[[...(n || "?")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length];
-// a verified-live opening was seen on the company's page in the last 3 days
 const live = (o) => o.last_seen && Date.now() - new Date(o.last_seen) < 3 * 864e5;
+const hue = (n) => [...(n || "?")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
 
 export function CoMark({ name, size = "h-10 w-10 text-[13px]" }) {
-  return <div className={`grid shrink-0 place-items-center rounded-xl font-semibold ${tone(name)} ${size}`}>{initials(name)}</div>;
+  const h = hue(name);
+  return (
+    <div className={`grid shrink-0 place-items-center rounded-lg font-semibold ${size}`} style={{ background: `hsl(${h} 45% 95%)`, color: `hsl(${h} 35% 32%)` }}>
+      {(name || "?").replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?"}
+    </div>
+  );
 }
 
 export function Score({ s, band, big }) {
-  return <span className={`inline-flex items-center justify-center rounded-lg font-semibold tabular-nums ${BAND[band] || BAND.Low} ${big ? "px-2.5 py-1 text-[15px]" : "px-1.5 py-0.5 text-[12px]"}`}>{s}%</span>;
+  return <span className={`inline-flex shrink-0 items-center justify-center rounded-md font-semibold tabular-nums ${BAND[band] || BAND.Low} ${big ? "h-10 min-w-[3.5rem] px-2 text-[17px]" : "h-6 min-w-[2.75rem] px-1.5 text-[12.5px]"}`}>{s}%</span>;
 }
 
-// ---------------------------------------------------------------- the match breakdown (used everywhere)
+// ---------------------------------------------------------------- one role's breakdown (loaded on open)
+const detailCache = new Map();
+function useDetail(api, id, on) {
+  const [d, setD] = useState(() => detailCache.get(id) || null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    if (!on || d) return;
+    api.get(`/api/openings/${encodeURIComponent(id)}`).then((x) => { detailCache.set(id, x); setD(x); }).catch(() => setErr(true));
+  }, [on, id]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return [d, err];
+}
+
 export function MatchPanel({ m }) {
   if (!m) return null;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div>
+      <div className="flex items-center gap-3">
         <Score s={m.score} band={m.band} big />
         <div>
-          <div className="text-[15px] font-semibold text-slate-900">{m.band} match · {m.verdict}</div>
-          <div className="text-[12.5px] text-slate-500">Rule-based: skills, role, experience, location and education, each with its share.</div>
+          <div className="text-[15px] font-semibold text-slate-900">{m.band} match</div>
+          <div className="text-[13px] text-slate-500">{m.verdict}</div>
         </div>
       </div>
-      <div className="space-y-2">
+      <div className="mt-4 space-y-2.5">
         {Object.entries(m.parts).map(([k, [got, max, note]]) => (
-          <div key={k} className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem] items-center gap-3 text-[13px]">
-            <span className="font-medium text-slate-700">{PART[k]}</span>
-            <div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-slate-800" style={{ width: `${(got / max) * 100}%` }} /></div>
-              <div className="mt-0.5 truncate text-[12px] text-slate-500">{note}</div>
+          <div key={k} className="grid grid-cols-[5.5rem_minmax(0,1fr)_2.75rem] items-center gap-3">
+            <span className="text-[13px] text-slate-600">{PART[k]}</span>
+            <div className="min-w-0">
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${got / max >= 0.75 ? "bg-emerald-500" : got / max >= 0.4 ? "bg-amber-400" : "bg-rose-400"}`} style={{ width: `${Math.max(3, (got / max) * 100)}%` }} /></div>
+              <div className="mt-1 text-[12px] leading-snug text-slate-500">{note}</div>
             </div>
-            <span className="text-right tabular-nums text-slate-600">{got}/{max}</span>
+            <span className="text-right text-[12.5px] tabular-nums text-slate-500">{got}/{max}</span>
           </div>
         ))}
       </div>
-      {(m.matched?.length > 0 || m.missing?.length > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <div className="mb-1.5 text-[12px] font-medium uppercase tracking-wide text-slate-500">You have</div>
-            <div className="flex flex-wrap gap-1.5">{(m.matched || []).concat(m.preferred_matched || []).map((s) => <span key={s} className="rounded-md bg-emerald-50 px-2 py-0.5 text-[12.5px] text-emerald-800">{s}</span>)}
-              {!m.matched?.length && !m.preferred_matched?.length && <span className="text-[13px] text-slate-400">none of the listed skills</span>}</div>
-          </div>
-          <div>
-            <div className="mb-1.5 text-[12px] font-medium uppercase tracking-wide text-slate-500">Missing</div>
-            <div className="flex flex-wrap gap-1.5">{(m.missing || []).map((s) => <span key={s} className="rounded-md bg-amber-50 px-2 py-0.5 text-[12.5px] text-amber-800">{s}</span>)}
-              {!m.missing?.length && <span className="text-[13px] text-slate-400">nothing required</span>}</div>
-          </div>
-        </div>
-      )}
-      {m.advice?.length > 0 && <ul className="space-y-1 text-[13px] text-slate-600">{m.advice.map((a) => <li key={a} className="flex gap-2"><Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />{a}</li>)}</ul>}
+      {m.advice?.length > 0 && <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[13px] text-slate-600">{m.advice.join(". ")}.</div>}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- one opening row (expands to its match)
-function OpeningRow({ o, open, onToggle, act, opened, showCompany, onCompany }) {
+const Tag = ({ s, miss }) => <span className={`rounded px-1.5 py-px text-[12px] ${miss ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{miss ? `needs ${s}` : s}</span>;
+
+// ---------------------------------------------------------------- one role row; opens in place
+function RoleRow({ o, co, api, open, onToggle, act, opened, showCompany, onCompany }) {
+  const [d, err] = useDetail(api, o.id, open);
+  const fresher = /fresher/i.test(o.exp);
   return (
-    <div className={`border-b border-slate-100 last:border-0 ${open ? "bg-slate-50/60" : ""}`}>
-      <button onClick={onToggle} className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-slate-50">
-        {showCompany && <CoMark name={o.company} size="h-9 w-9 text-[12px]" />}
+    <div className={`border-b border-slate-100 last:border-0 ${open ? "bg-slate-50/50" : ""}`}>
+      <button onClick={onToggle} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-slate-50 md:px-5">
+        {showCompany && <CoMark name={co?.name || ""} />}
         <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-2">
-            <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold text-slate-900">{o.title}</span>
-            <Score s={o.score} band={o.band} />
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] text-slate-500">
-            {showCompany && <span className="font-medium text-slate-700">{o.company}</span>}
-            {o.department && <span>{o.department}</span>}
-            <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{place(o)}</span>
-            <span className={o.exp_ok ? "" : "text-rose-600"}>{o.parts.experience[2]}</span>
-            <span>found {ago(o.first_seen)}</span>
-            {!live(o) && o.last_seen && <span className="text-amber-700">not re-verified since {ago(o.last_seen)}</span>}
-            {opened && <span className="text-amber-700">opened, not applied yet</span>}
+          <div className="truncate text-[15px] font-semibold text-slate-900">{o.title}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-slate-500">
+            {showCompany && <span className="font-medium text-slate-700">{co?.name}</span>}
+            {showCompany && <span className="text-slate-300">·</span>}
+            <span>{place(o)}</span>
+            <span className="text-slate-300">·</span>
+            <span>{ago(o.first_seen)}</span>
+            {!o.exp_ok && <><span className="text-slate-300">·</span><span className="text-rose-600">{o.exp}</span></>}
+            {o.exp_ok && fresher && <><span className="text-slate-300">·</span><span className="text-emerald-700">freshers welcome</span></>}
+            {opened && <><span className="text-slate-300">·</span><span className="text-amber-700">opened, not applied</span></>}
           </div>
           {(o.matched.length > 0 || o.missing.length > 0) && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {o.matched.slice(0, 5).map((s) => <span key={s} className="rounded bg-emerald-50 px-1.5 text-[11.5px] text-emerald-800">{s}</span>)}
-              {o.missing.slice(0, 4).map((s) => <span key={s} className="rounded bg-amber-50 px-1.5 text-[11.5px] text-amber-800">{s}</span>)}
+            <div className="mt-2 hidden flex-wrap gap-1 sm:flex">
+              {o.matched.slice(0, 4).map((s) => <Tag key={s} s={s} />)}
+              {o.missing.slice(0, 2).map((s) => <Tag key={s} s={s} miss />)}
             </div>
           )}
         </div>
-        <ChevronRight className={`mt-1 h-4 w-4 shrink-0 text-slate-400 transition ${open ? "rotate-90" : ""}`} />
+        <Score s={o.score} band={o.band} />
+        <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div className="fade border-t border-slate-100 px-4 py-4">
-          <MatchPanel m={o} />
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button onClick={() => act.apply({ id: o.id, url: o.url, title: o.title, company: o.company })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-black">
-              Apply on their site <ArrowUpRight className="h-4 w-4" /></button>
-            {opened && act.applied && <button onClick={() => act.applied(o)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-[13.5px] font-medium text-white hover:bg-emerald-700"><Check className="h-4 w-4" /> I applied</button>}
-            {showCompany && onCompany && <button onClick={() => onCompany(o.company_key)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-[13.5px] font-medium text-slate-700 hover:bg-white">All openings at {o.company}</button>}
-            <span className="text-[12px] text-slate-400">{o.posted_at ? `Posted ${new Date(o.posted_at).toLocaleDateString([], { day: "numeric", month: "short" })} · ` : ""}last seen live {ago(o.last_seen)}</span>
+        <div className="fade grid gap-6 px-4 pb-5 pt-1 md:grid-cols-[minmax(0,1fr)_300px] md:px-5">
+          <div className="min-w-0">
+            {!d && !err && <div className="h-24 animate-pulse rounded-lg bg-slate-100" />}
+            {err && <p className="text-[13px] text-slate-500">The full description opens on their site.</p>}
+            {d && <p className="line-clamp-[9] whitespace-pre-line text-[13.5px] leading-relaxed text-slate-600">{d.description || "No description given on their page."}</p>}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button onClick={() => act.apply({ id: o.id, url: o.url, title: o.title, company: co?.name })} className="btn-dark">Apply on their site <ArrowUpRight className="h-4 w-4" /></button>
+              {opened && act.applied && <button onClick={() => act.applied(o)} className="btn-ghost"><Check className="h-4 w-4" /> I applied</button>}
+              {showCompany && onCompany && <button onClick={() => onCompany(o.company_key)} className="btn-link">All roles at {co?.name}</button>}
+            </div>
+            <p className="mt-3 text-[12px] text-slate-400">
+              {o.department ? `${o.department} · ` : ""}{o.posted_at ? `posted ${new Date(o.posted_at).toLocaleDateString([], { day: "numeric", month: "short" })} · ` : ""}
+              {live(o) ? `still listed ${ago(o.last_seen)}` : `not re-verified since ${ago(o.last_seen)}`}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            {d ? <MatchPanel m={d.match} /> : <div className="h-40 animate-pulse rounded-lg bg-slate-100" />}
           </div>
         </div>
       )}
@@ -130,249 +141,244 @@ function OpeningRow({ o, open, onToggle, act, opened, showCompany, onCompany }) 
   );
 }
 
-function OpeningList({ list, act, opened, showCompany, onCompany, empty, limit = 30 }) {
+function RoleList({ list, coOf, api, act, opened, showCompany = true, onCompany, empty, step = 25 }) {
   const [open, setOpen] = useState(null);
-  const [show, setShow] = useState(limit);
-  if (!list.length) return <div className="rounded-2xl border border-dashed border-slate-300 px-6 py-10 text-center text-[14px] text-slate-500">{empty || "Nothing here yet."}</div>;
+  const [show, setShow] = useState(step);
+  useEffect(() => setShow(step), [list.length, step]);
+  if (!list.length) return <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-[14px] text-slate-500">{empty || "Nothing here yet."}</div>;
   return (
-    <>
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        {list.slice(0, show).map((o) => <OpeningRow key={o.id} o={o} open={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)}
-          act={act} opened={!!opened[o.id]} showCompany={showCompany} onCompany={onCompany} />)}
-      </div>
-      {list.length > show && <button onClick={() => setShow(show + 30)} className="mt-3 w-full rounded-xl border border-slate-200 bg-white py-2 text-[13.5px] font-medium text-slate-700 hover:bg-slate-50">Show {Math.min(30, list.length - show)} more</button>}
-    </>
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      {list.slice(0, show).map((o) => <RoleRow key={o.id} o={o} co={coOf[o.company_key]} api={api} open={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)}
+        act={act} opened={!!opened[o.id]} showCompany={showCompany} onCompany={onCompany} />)}
+      {list.length > show && <button onClick={() => setShow(show + step)} className="w-full border-t border-slate-100 py-3 text-[13.5px] font-medium text-slate-600 hover:bg-slate-50">Show more ({list.length - show} left)</button>}
+    </div>
   );
 }
 
 // ---------------------------------------------------------------- one company
-function CompanyView({ c, ops, closed, act, opened, onBack }) {
+function CompanyView({ c, ops, closed, coOf, api, act, opened, onBack }) {
   const [q, setQ] = useState("");
   const [min, setMin] = useState(0);
-  const [dept, setDept] = useState("");
-  const depts = [...new Set(ops.map((o) => o.department).filter(Boolean))].sort();
-  const list = ops.filter((o) => (!q || `${o.title} ${o.location} ${o.department}`.toLowerCase().includes(q.toLowerCase()))
-    && o.score >= min && (!dept || o.department === dept)).sort((a, b) => b.score - a.score);
+  const list = ops.filter((o) => (!q || `${o.title} ${o.location} ${o.department}`.toLowerCase().includes(q.toLowerCase())) && o.score >= min)
+    .sort((a, b) => b.score - a.score);
   const facts = [
-    [MapPin, c.city ? `${c.city}${REGION[c.region] && c.region !== "other" ? ` · ${REGION[c.region]}` : ""}` : "Location not known"],
-    [Building2, [c.industry, c.size && `${c.size} people (estimate)`].filter(Boolean).join(" · ") || "Industry and size not known"],
-    [Briefcase, `Hiring on ${BOARD[c.board] || "their careers page"}`],
-    [Clock, `Checked ${ago(c.last_checked)}${c.next_check ? ` · next ${new Date(c.next_check) > Date.now() ? "in " + ago(new Date(Date.now() * 2 - new Date(c.next_check)).toISOString()).replace(" ago", "") : "soon"}` : ""}`],
-  ];
+    c.city && [MapPin, c.city],
+    c.industry && [Globe, c.industry + (c.size ? ` · ${c.size} people (estimate)` : "")],
+  ].filter(Boolean);
   return (
     <div className="fade">
-      <button onClick={onBack} className="mb-4 inline-flex items-center gap-1.5 text-[13.5px] font-medium text-slate-600 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> All companies</button>
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-wrap items-start gap-4">
-          <CoMark name={c.name} size="h-14 w-14 text-lg" />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[24px] font-semibold tracking-tight text-slate-900">{c.name}</h2>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px]">
-              {c.website && <a href={c.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900"><Globe className="h-3.5 w-3.5" />{c.domain || c.website}</a>}
-              {c.careers_url && <a href={c.careers_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-slate-900 underline decoration-slate-300 underline-offset-4">Official careers page <ArrowUpRight className="h-3.5 w-3.5" /></a>}
-              {c.verified === "employer"
-                ? <span className="inline-flex items-center gap-1 text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" /> Checked: real employer</span>
-                : <span className="inline-flex items-center gap-1 text-slate-500"><AlertTriangle className="h-3.5 w-3.5" /> Not checked yet</span>}
-            </div>
+      <button onClick={onBack} className="btn-link mb-5"><ArrowLeft className="h-4 w-4" /> Companies</button>
+      <div className="flex flex-wrap items-start gap-4">
+        <CoMark name={c.name} size="h-14 w-14 text-lg" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">{c.name}</h1>
+            {c.verified === "employer" && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" /> Real employer</span>}
           </div>
-          <div className="flex gap-6 text-right">
-            <div><div className="text-[22px] font-semibold tabular-nums">{c.openings}</div><div className="text-[12px] text-slate-500">open roles</div></div>
-            <div><div className="text-[22px] font-semibold tabular-nums text-emerald-700">{c.matches}</div><div className="text-[12px] text-slate-500">match you</div></div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-slate-500">
+            {facts.map(([I, t], i) => <span key={i} className="inline-flex items-center gap-1"><I className="h-3.5 w-3.5" />{t}</span>)}
+            <span>Hiring on {BOARD[c.board] || "their careers page"} · checked {ago(c.last_checked)}</span>
           </div>
         </div>
-        <div className="mt-5 grid gap-2.5 border-t border-slate-100 pt-4 sm:grid-cols-2">
-          {facts.map(([I, t], i) => <div key={i} className="flex items-center gap-2 text-[13.5px] text-slate-600"><I className="h-4 w-4 shrink-0 text-slate-400" />{t}</div>)}
+        <div className="flex gap-2">
+          {c.website && <a href={c.website} target="_blank" rel="noreferrer" className="btn-ghost">Website</a>}
+          {c.careers_url && <a href={c.careers_url} target="_blank" rel="noreferrer" className="btn-dark">Careers page <ArrowUpRight className="h-4 w-4" /></a>}
         </div>
-        {c.stored < c.openings && <p className="mt-3 text-[12.5px] text-slate-500">{c.openings - c.stored} more roles are listed on their page; they appear here after the next check reads them in full.</p>}
       </div>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search roles at this company" className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-[14px] outline-none focus:border-slate-400" />
-        </div>
-        {depts.length > 1 && <select value={dept} onChange={(e) => setDept(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13.5px]"><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</select>}
-        <select value={min} onChange={(e) => setMin(+e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13.5px]">
-          <option value={0}>Any match</option><option value={60}>Potential and above</option><option value={75}>Strong and above</option>
-        </select>
+      <div className="mt-6 grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white">
+        {[[c.openings, "open roles"], [c.matches, "match you (60%+)"], [c.new_week, "new this week"]].map(([n, l]) => (
+          <div key={l} className="px-5 py-4"><div className="text-[22px] font-semibold tabular-nums text-slate-900">{n}</div><div className="text-[12.5px] text-slate-500">{l}</div></div>
+        ))}
       </div>
-      <div className="mt-3"><OpeningList list={list} act={act} opened={opened} empty="No openings stored for this company yet. Open their careers page, or check back after the next hourly check." /></div>
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <SearchBox v={q} set={setQ} ph="Search roles" />
+        <Select v={min} set={(v) => setMin(+v)} opts={[[0, "Any match"], [60, "60%+"], [75, "75%+"]]} />
+      </div>
+      <div className="mt-3"><RoleList list={list} coOf={coOf} api={api} act={act} opened={opened} showCompany={false} empty="No roles stored for this company yet. Check their careers page." /></div>
+      {c.stored < c.openings && <p className="mt-3 text-[12.5px] text-slate-500">{c.openings - c.stored} more roles on their page appear here after the next check.</p>}
       {closed.length > 0 && (
-        <div className="mt-6">
-          <h3 className="mb-2 text-[14px] font-semibold text-slate-900">Closed in the last two weeks</h3>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2">{closed.map((x) => <div key={x.id} className="flex justify-between border-b border-slate-100 py-1.5 text-[13px] text-slate-500 last:border-0"><span className="truncate line-through">{x.title}</span><span>{ago(x.closed_at)}</span></div>)}</div>
+        <div className="mt-8">
+          <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Closed recently</h3>
+          {closed.map((x) => <div key={x.id} className="flex justify-between py-1 text-[13.5px] text-slate-400"><span className="truncate line-through">{x.title}</span><span>{ago(x.closed_at)}</span></div>)}
         </div>
       )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- the page
-const CO_EMPTY = { q: "", region: "", size: "", industry: "", matchOnly: true, sort: "matches" };
+const SearchBox = ({ v, set, ph }) => (
+  <div className="relative min-w-[220px] flex-1">
+    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    <input value={v} onChange={(e) => set(e.target.value)} placeholder={ph} className="input !pl-9" />
+  </div>
+);
+const Select = ({ v, set, opts }) => (
+  <select value={v} onChange={(e) => set(e.target.value)} className="input !w-auto cursor-pointer pr-8">{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+);
 
-export default function Companies({ api, act, opened = {}, go }) {
+// ---------------------------------------------------------------- the page
+export default function Companies({ api, act, opened = {}, go, initialTab, careers }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(null);
-  const [tab, setTab] = useState(() => sessionStorage.getItem("is_co_tab") || "foryou");
+  const [tab, setTab] = useState(() => initialTab || sessionStorage.getItem("is_co_tab") || "foryou");
   const [sel, setSel] = useState(null);
-  const [f, setF] = useState(CO_EMPTY);
+  const [f, setF] = useState({ q: "", region: "", size: "", industry: "", all: false, sort: "matches" });
   const [of, setOf] = useState({ q: "", min: 60, region: "", kind: "", fresh: false });
-  useEffect(() => { api.get("/api/directory").then(setD).catch(() => setD({ companies: [], openings: [], closed: [] })); api.get("/api/candidate").then(setProf).catch(() => {}); }, [api]);
+  useEffect(() => {
+    api.get("/api/directory").then(setD).catch(() => setD({ companies: [], openings: [], closed: [] }));
+    api.get("/api/candidate").then(setProf).catch(() => {});
+  }, [api]);
   useEffect(() => sessionStorage.setItem("is_co_tab", tab), [tab]);
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [sel]);
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [sel, tab]);
 
+  const coOf = useMemo(() => Object.fromEntries((d?.companies || []).map((c) => [c.key, c])), [d]);
   const byCo = useMemo(() => {
     const m = {};
     (d?.openings || []).forEach((o) => { (m[o.company_key] = m[o.company_key] || []).push(o); });
     return m;
   }, [d]);
-  const coOf = useMemo(() => Object.fromEntries((d?.companies || []).map((c) => [c.key, c])), [d]);
   const industries = useMemo(() => [...new Set((d?.companies || []).map((c) => c.industry).filter(Boolean))].sort(), [d]);
 
-  if (!d) return <div className="py-20 text-center text-sm text-slate-400">Loading companies…</div>;
   if (sel && coOf[sel]) {
-    return <div className="mx-auto max-w-[1100px]"><CompanyView c={coOf[sel]} ops={byCo[sel] || []} closed={(d.closed || []).filter((x) => x.company_key === sel)} act={act} opened={opened} onBack={() => setSel(null)} /></div>;
+    return <div className="mx-auto max-w-[1080px]"><CompanyView c={coOf[sel]} ops={byCo[sel] || []} closed={(d.closed || []).filter((x) => x.company_key === sel)} coOf={coOf} api={api} act={act} opened={opened} onBack={() => setSel(null)} /></div>;
   }
 
-  const ops = d.openings;
+  const ops = d?.openings || [];
   const week = Date.now() - 7 * 864e5;
+  const ok = (o) => coOf[o.company_key]?.verified === "employer";
   const regionOf = (o) => (isRemote(o) ? "remote" : coOf[o.company_key]?.region || "other");
-  const ok = (o) => coOf[o.company_key]?.verified === "employer";  // "For you" shows checked employers only
-  const apply = ops.filter((o) => ok(o) && o.score >= 75 && o.exp_ok && !opened[o.id]).sort((a, b) => b.score - a.score);
-  const fresh = ops.filter((o) => ok(o) && o.exp_ok && new Date(o.first_seen) > week && o.score >= 60).sort((a, b) => new Date(b.first_seen) - new Date(a.first_seen));
-  const hiring = [...d.companies].filter((c) => c.matches > 0 && c.verified === "employer").sort((a, b) => b.strong - a.strong || b.matches - a.matches).slice(0, 8);
-
-  const companies = d.companies.filter((c) => (!f.q || `${c.name} ${c.domain} ${c.city} ${c.industry}`.toLowerCase().includes(f.q.toLowerCase()))
-    && (!f.region || c.region === f.region) && (!f.size || c.size === f.size) && (!f.industry || c.industry === f.industry)
-    && (!f.matchOnly || c.matches > 0))
-    .sort({ matches: (a, b) => b.strong - a.strong || b.matches - a.matches || b.best - a.best,
-      openings: (a, b) => b.openings - a.openings, checked: (a, b) => (b.last_checked || "").localeCompare(a.last_checked || ""),
-      name: (a, b) => a.name.localeCompare(b.name), fresh: (a, b) => b.new_week - a.new_week }[f.sort]);
-  const allOps = ops.filter((o) => o.score >= of.min && (!of.q || `${o.title} ${o.company} ${o.location} ${o.department}`.toLowerCase().includes(of.q.toLowerCase()))
+  const best = ops.filter((o) => ok(o) && o.score >= 75 && o.exp_ok && !opened[o.id]).sort((a, b) => b.score - a.score);
+  const fresh = ops.filter((o) => ok(o) && o.exp_ok && o.score >= 60 && new Date(o.first_seen) > week && !best.includes(o))
+    .sort((a, b) => new Date(b.first_seen) - new Date(a.first_seen));
+  const hiring = (d?.companies || []).filter((c) => c.matches > 0 && c.verified === "employer").sort((a, b) => b.strong - a.strong || b.matches - a.matches).slice(0, 8);
+  const companies = (d?.companies || []).filter((c) => (!f.q || `${c.name} ${c.domain} ${c.city} ${c.industry}`.toLowerCase().includes(f.q.toLowerCase()))
+    && (!f.region || c.region === f.region) && (!f.size || c.size === f.size) && (!f.industry || c.industry === f.industry) && (f.all || c.matches > 0))
+    .sort({ matches: (a, b) => b.strong - a.strong || b.matches - a.matches || b.best - a.best, openings: (a, b) => b.openings - a.openings,
+      fresh: (a, b) => b.new_week - a.new_week, checked: (a, b) => (b.last_checked || "").localeCompare(a.last_checked || ""),
+      name: (a, b) => a.name.localeCompare(b.name) }[f.sort]);
+  const roles = ops.filter((o) => o.score >= of.min && (!of.q || `${o.title} ${coOf[o.company_key]?.name} ${o.location} ${o.department} ${o.matched.join(" ")}`.toLowerCase().includes(of.q.toLowerCase()))
     && (!of.region || regionOf(o) === of.region) && (!of.kind || o.kind === of.kind) && (!of.fresh || new Date(o.first_seen) > week))
     .sort((a, b) => b.score - a.score);
+  const matching = ops.filter((o) => o.score >= 60).length;
 
-  const TABS = [["foryou", "For you", apply.length], ["companies", "Companies", d.companies.filter((c) => c.matches > 0).length], ["openings", "All openings", ops.filter((o) => o.score >= 60).length]];
-  const Sel = ({ v, set, opts }) => <select value={v} onChange={(e) => set(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13.5px] text-slate-700 outline-none">{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
+  const TABS = [["foryou", "For you", best.length], ["companies", "Companies", (d?.companies || []).filter((c) => c.matches > 0).length],
+    ["roles", "All roles", matching], ["careers", "Careers-page jobs", null]];
 
   return (
-    <div className="mx-auto max-w-[1100px]">
-      {/* heading + whose profile is matched */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="max-w-2xl">
-          <h1 className="text-[28px] font-semibold tracking-tight text-slate-900">Companies</h1>
-          <p className="mt-1.5 text-[15px] leading-relaxed text-slate-600">
-            {d.companies.length.toLocaleString("en-IN")} companies with open roles on their own careers pages, checked every few hours.
-            Each role is matched against your resume profile; course sellers, certificate internships and staffing agencies are removed.
+    <div className="mx-auto max-w-[1080px]">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">Companies</h1>
+          <p className="mt-1 text-[14px] text-slate-500">
+            {d ? <>{d.companies.length.toLocaleString("en-IN")} companies hiring on their own sites · {matching} roles match your resume</> : "Loading…"}
           </p>
         </div>
         {prof && (
-          <button onClick={() => go && go("profile")} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left transition hover:border-slate-400">
-            <div className="text-[12px] font-medium uppercase tracking-wide text-slate-500">Matching against</div>
-            <div className="text-[13.5px] text-slate-800">{(prof.skills_canonical || []).length} skills · {(prof.roles || []).slice(0, 2).join(", ")}{prof.roles?.length > 2 ? "…" : ""}</div>
-            <div className="text-[12px] text-slate-500">{prof.level} · edit profile →</div>
+          <button onClick={() => go && go("profile")} className="text-left text-[13px] text-slate-500 hover:text-slate-900 sm:text-right">
+            Matching against <b className="font-medium text-slate-700">{(prof.skills_canonical || []).length} skills</b> · {prof.level}<br />
+            <span className="underline decoration-slate-300 underline-offset-2">Edit resume profile</span>
           </button>
         )}
       </div>
 
-      <div className="mt-5 flex gap-6 text-[14px]">
+      <div className="no-bar mt-6 flex gap-1 overflow-x-auto border-b border-slate-200">
         {TABS.map(([k, l, n]) => (
-          <button key={k} onClick={() => setTab(k)} className={`border-b-2 pb-1.5 font-medium transition ${tab === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
-            {l} <span className="ml-0.5 tabular-nums text-slate-400">{n}</span>
+          <button key={k} onClick={() => { setTab(k); setSel(null); }} className={`relative -mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 text-[14px] font-medium transition ${tab === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+            {l}{n != null && <span className="ml-1.5 tabular-nums text-slate-400">{n}</span>}
           </button>
         ))}
       </div>
 
-      {tab === "foryou" && (
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="space-y-8">
+      {!d && tab !== "careers" && <div className="mt-6 space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 animate-pulse rounded-xl bg-white" />)}</div>}
+
+      {d && tab === "foryou" && (
+        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="min-w-0 space-y-8">
             <section>
-              <div className="mb-3 flex items-baseline justify-between"><h2 className="text-[17px] font-semibold text-slate-900">Apply now</h2><span className="text-[13px] text-slate-500">Strong or excellent match, open to freshers, checked employers</span></div>
-              <OpeningList list={apply} act={act} opened={opened} showCompany onCompany={setSel} limit={8} empty="No strong matches right now. New openings are checked every hour." />
+              <h2 className="mb-1 text-[16px] font-semibold text-slate-900">Best matches</h2>
+              <p className="mb-3 text-[13px] text-slate-500">75%+ match, fresher-friendly, at companies checked to be real employers.</p>
+              <RoleList list={best} coOf={coOf} api={api} act={act} opened={opened} onCompany={setSel} step={10} empty="No strong matches right now. Roles are checked every hour." />
             </section>
-            <section>
-              <div className="mb-3 flex items-baseline justify-between"><h2 className="text-[17px] font-semibold text-slate-900">New this week</h2><span className="text-[13px] text-slate-500">First seen in the last 7 days, 60%+ match</span></div>
-              <OpeningList list={fresh} act={act} opened={opened} showCompany onCompany={setSel} limit={6} empty="Nothing new this week yet." />
-            </section>
+            {fresh.length > 0 && (
+              <section>
+                <h2 className="mb-1 text-[16px] font-semibold text-slate-900">Also new this week</h2>
+                <p className="mb-3 text-[13px] text-slate-500">60%+ match, first seen in the last 7 days.</p>
+                <RoleList list={fresh} coOf={coOf} api={api} act={act} opened={opened} onCompany={setSel} step={6} />
+              </section>
+            )}
           </div>
-          <aside className="space-y-6">
+          <aside className="min-w-0 space-y-8">
             <section>
-              <h2 className="mb-3 text-[15px] font-semibold text-slate-900">Companies hiring for you</h2>
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Hiring for you</h2>
+              <div className="space-y-1">
                 {hiring.map((c) => (
-                  <button key={c.key} onClick={() => setSel(c.key)} className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-2.5 text-left last:border-0 hover:bg-slate-50">
+                  <button key={c.key} onClick={() => setSel(c.key)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-white">
                     <CoMark name={c.name} size="h-8 w-8 text-[11px]" />
-                    <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-medium text-slate-900">{c.name}</div><div className="truncate text-[12px] text-slate-500">{c.city || REGION[c.region]}</div></div>
-                    <span className="text-[12.5px] tabular-nums text-emerald-700">{c.matches} for you</span>
+                    <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium text-slate-900">{c.name}</div><div className="truncate text-[12px] text-slate-500">{c.city || REGION[c.region]}</div></div>
+                    <span className="text-[13px] font-semibold tabular-nums text-emerald-700">{c.matches}</span>
                   </button>
                 ))}
-                {!hiring.length && <div className="px-4 py-6 text-center text-[13px] text-slate-500">None yet.</div>}
+                {!hiring.length && <p className="px-2 text-[13px] text-slate-500">None yet.</p>}
               </div>
             </section>
             {d.closed?.length > 0 && (
               <section>
-                <h2 className="mb-3 text-[15px] font-semibold text-slate-900">Recently closed</h2>
-                <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2">
-                  {d.closed.slice(0, 8).map((x) => <div key={x.id} className="border-b border-slate-100 py-1.5 text-[12.5px] last:border-0"><div className="truncate text-slate-600 line-through">{x.title}</div><div className="text-slate-400">{x.company} · {ago(x.closed_at)}</div></div>)}
-                </div>
+                <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Closed recently</h2>
+                {d.closed.slice(0, 6).map((x) => <div key={x.id} className="px-2 py-1.5 text-[13px]"><div className="truncate text-slate-500 line-through">{x.title}</div><div className="text-[12px] text-slate-400">{x.company} · {ago(x.closed_at)}</div></div>)}
               </section>
             )}
-            <p className="text-[12px] leading-relaxed text-slate-500">Scores are rules, not guesses: skills 50, role 25, experience 15, location 5, education 5. Open any role to see its parts.</p>
+            <p className="px-2 text-[12px] leading-relaxed text-slate-400">The match is rules, not a guess: skills 50, role 25, experience 15, location 5, education 5. Open a role to see its parts.</p>
           </aside>
         </div>
       )}
 
-      {tab === "companies" && (
-        <div className="mt-5">
+      {d && tab === "companies" && (
+        <div className="mt-6">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search company, city or industry" className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-[14px] outline-none focus:border-slate-400" />
-            </div>
-            <Sel v={f.region} set={(v) => setF({ ...f, region: v })} opts={[["", "Any location"], ...Object.entries(REGION)]} />
-            <Sel v={f.size} set={(v) => setF({ ...f, size: v })} opts={[["", "Any size"], ...SIZE.map((s) => [s, `${s} people`])]} />
-            {industries.length > 0 && <Sel v={f.industry} set={(v) => setF({ ...f, industry: v })} opts={[["", "Any industry"], ...industries.map((i) => [i, i])]} />}
-            <Sel v={f.sort} set={(v) => setF({ ...f, sort: v })} opts={[["matches", "Most matches for you"], ["openings", "Most open roles"], ["fresh", "Most new this week"], ["checked", "Recently checked"], ["name", "Name"]]} />
-            <label className="flex cursor-pointer items-center gap-2 px-1 text-[13.5px] text-slate-700"><input type="checkbox" className="check" checked={f.matchOnly} onChange={(e) => setF({ ...f, matchOnly: e.target.checked })} /> Only with roles for me</label>
+            <SearchBox v={f.q} set={(v) => setF({ ...f, q: v })} ph="Search companies, cities, industries" />
+            <Select v={f.region} set={(v) => setF({ ...f, region: v })} opts={[["", "Any location"], ...Object.entries(REGION)]} />
+            <Select v={f.size} set={(v) => setF({ ...f, size: v })} opts={[["", "Any size"], ...SIZE.map((s) => [s, `${s} people`])]} />
+            {industries.length > 0 && <Select v={f.industry} set={(v) => setF({ ...f, industry: v })} opts={[["", "Any industry"], ...industries.map((i) => [i, i])]} />}
+            <Select v={f.sort} set={(v) => setF({ ...f, sort: v })} opts={[["matches", "Best for you"], ["openings", "Most roles"], ["fresh", "Newest roles"], ["checked", "Recently checked"], ["name", "A–Z"]]} />
           </div>
-          <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="hidden grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_5.5rem_6rem_6.5rem] gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 text-[11.5px] font-medium uppercase tracking-wide text-slate-500 md:grid">
-              <span>Company</span><span>Industry · size</span><span>Location</span><span className="text-right">Open roles</span><span className="text-right">For you</span><span className="text-right">Checked</span>
-            </div>
-            {companies.slice(0, 300).map((c) => (
-              <button key={c.key} onClick={() => setSel(c.key)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-slate-100 px-4 py-3 text-left last:border-0 hover:bg-slate-50 md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_5.5rem_6rem_6.5rem]">
-                <div className="flex min-w-0 items-center gap-3"><CoMark name={c.name} /><div className="min-w-0"><div className="flex items-center gap-1.5 truncate text-[14.5px] font-semibold text-slate-900">{c.name}{c.verified === "employer" && <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" title="Checked: real employer" />}</div><div className="truncate text-[12.5px] text-slate-500">{c.domain || BOARD[c.board]}</div></div></div>
-                <div className="hidden truncate text-[13px] text-slate-600 md:block">{[c.industry, c.size && `${c.size}`].filter(Boolean).join(" · ") || <span className="text-slate-300">not known</span>}</div>
-                <div className="hidden truncate text-[13px] text-slate-600 md:block">{c.city || REGION[c.region]}</div>
-                <div className="hidden text-right text-[13.5px] tabular-nums text-slate-700 md:block">{c.openings}</div>
-                <div className="text-right text-[13.5px] tabular-nums">{c.matches ? <span className="font-semibold text-emerald-700">{c.matches}{c.strong ? <span className="font-normal text-slate-400"> · {c.strong} strong</span> : ""}</span> : <span className="text-slate-300">0</span>}</div>
-                <div className="hidden text-right text-[12.5px] text-slate-500 md:block">{ago(c.last_checked)}</div>
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[13px] text-slate-600"><input type="checkbox" className="check" checked={f.all} onChange={(e) => setF({ ...f, all: e.target.checked })} /> Also show companies with no role for me ({d.companies.length.toLocaleString("en-IN")} in all)</label>
+          <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {companies.slice(0, 200).map((c) => (
+              <button key={c.key} onClick={() => setSel(c.key)} className="flex w-full items-center gap-4 border-b border-slate-100 px-4 py-3 text-left transition last:border-0 hover:bg-slate-50 md:px-5">
+                <CoMark name={c.name} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold text-slate-900">{c.name}</span>{c.verified === "employer" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />}</div>
+                  <div className="truncate text-[13px] text-slate-500">{[c.city || REGION[c.region], c.industry, c.size && `${c.size} people`].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div className="hidden w-24 text-right sm:block"><div className="text-[14px] font-semibold tabular-nums text-slate-800">{c.openings}</div><div className="text-[11.5px] text-slate-400">roles</div></div>
+                <div className="w-24 text-right"><div className={`text-[14px] font-semibold tabular-nums ${c.matches ? "text-emerald-700" : "text-slate-300"}`}>{c.matches}</div><div className="text-[11.5px] text-slate-400">for you</div></div>
+                <div className="hidden w-24 text-right text-[12px] text-slate-400 md:block">{ago(c.last_checked)}</div>
               </button>
             ))}
             {!companies.length && <div className="px-6 py-12 text-center text-[14px] text-slate-500">No companies match these filters.</div>}
           </div>
-          {companies.length > 300 && <p className="mt-2 text-center text-[12.5px] text-slate-500">Showing 300 of {companies.length}. Search or filter to narrow down.</p>}
+          {companies.length > 200 && <p className="mt-2 text-center text-[12.5px] text-slate-500">Showing 200 of {companies.length.toLocaleString("en-IN")}. Search to narrow down.</p>}
         </div>
       )}
 
-      {tab === "openings" && (
-        <div className="mt-5">
+      {d && tab === "roles" && (
+        <div className="mt-6">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input value={of.q} onChange={(e) => setOf({ ...of, q: e.target.value })} placeholder="Search role, company, skill or city" className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-[14px] outline-none focus:border-slate-400" />
-            </div>
-            <Sel v={of.min} set={(v) => setOf({ ...of, min: +v })} opts={[[0, "Any match"], [60, "Potential and above"], [75, "Strong and above"], [90, "Excellent only"]]} />
-            <Sel v={of.region} set={(v) => setOf({ ...of, region: v })} opts={[["", "Anywhere"], ["remote", "Remote"], ["south", "South India"], ["india", "Rest of India"]]} />
-            <Sel v={of.kind} set={(v) => setOf({ ...of, kind: v })} opts={[["", "Any type"], ["internship", "Internship"], ["fresher", "Fresher role"], ["job", "Full-time job"]]} />
-            <label className="flex cursor-pointer items-center gap-2 px-1 text-[13.5px] text-slate-700"><input type="checkbox" className="check" checked={of.fresh} onChange={(e) => setOf({ ...of, fresh: e.target.checked })} /> New this week</label>
+            <SearchBox v={of.q} set={(v) => setOf({ ...of, q: v })} ph="Search role, company, skill or city" />
+            <Select v={of.min} set={(v) => setOf({ ...of, min: +v })} opts={[[0, "Any match"], [60, "60%+ match"], [75, "75%+ match"], [90, "90%+ match"]]} />
+            <Select v={of.region} set={(v) => setOf({ ...of, region: v })} opts={[["", "Anywhere"], ["remote", "Remote"], ["south", "South India"], ["india", "Rest of India"]]} />
+            <Select v={of.kind} set={(v) => setOf({ ...of, kind: v })} opts={[["", "Any type"], ["internship", "Internship"], ["fresher", "Fresher job"], ["job", "Full-time"]]} />
           </div>
-          <div className="mt-3"><OpeningList list={allOps} act={act} opened={opened} showCompany onCompany={setSel} empty="No openings match these filters." /></div>
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[13px] text-slate-600"><input type="checkbox" className="check" checked={of.fresh} onChange={(e) => setOf({ ...of, fresh: e.target.checked })} /> Only new this week</label>
+          <div className="mt-3"><RoleList list={roles} coOf={coOf} api={api} act={act} opened={opened} onCompany={setSel} empty="No roles match these filters." /></div>
         </div>
       )}
+
+      {tab === "careers" && <div className="mt-6">{careers}</div>}
     </div>
   );
 }
+
 
 // ---------------------------------------------------------------- notifications (bell in the header)
 export function NotificationBell({ api, isStatic }) {
@@ -393,14 +399,14 @@ export function NotificationBell({ api, isStatic }) {
   };
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)} title="Notifications" className="btn-icon relative !border-slate-300/80 !bg-transparent">
-        <Bell className="h-[18px] w-[18px]" />
-        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-600 px-1 text-[10.5px] font-semibold text-white">{unread}</span>}
+      <button onClick={() => setOpen(!open)} title="Notifications" className="hdr-icon">
+        <Bell className="h-[17px] w-[17px]" />
+        {unread > 0 && <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{unread > 9 ? "9+" : unread}</span>}
       </button>
       {open && (
         <div className="fade absolute right-0 z-50 mt-2 w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <div className="text-[14.5px] font-semibold text-slate-900">New matches for you</div>
+            <div className="text-[14.5px] font-semibold text-slate-900">New matches for you{unread > 0 && <span className="ml-1.5 font-normal text-slate-400">{unread} unread</span>}</div>
             {unread > 0 && <button onClick={() => set("all", "read")} className="text-[12.5px] font-medium text-slate-500 hover:text-slate-900">Mark all read</button>}
           </div>
           <div className="scroll-thin max-h-[70vh] overflow-y-auto">

@@ -91,6 +91,22 @@ def _bad_name(name):
     return bool(filtering.STAFFING_BRANDS.search(name or "") or filtering.COURSE_COMPANY.search(clean))
 
 
+_CACHE = {"at": 0.0, "ver": "", "data": None}
+CACHE_SECONDS = 300
+
+
+def directory_cached(con, fresh=False):
+    """directory(), kept in memory for 5 minutes (it is rebuilt after every crawl anyway)."""
+    import time
+    ver = candidate.version()
+    c = _CACHE
+    if not fresh and c["data"] is not None and c["ver"] == ver and time.time() - c["at"] < CACHE_SECONDS:
+        return c["data"]
+    data = directory(con)
+    _CACHE.update(at=time.time(), ver=ver, data=data)
+    return data
+
+
 def directory(con):
     """Companies with openings: {companies: [...], openings: [...], profile_version, generated_at}."""
     setup(con)
@@ -131,13 +147,13 @@ def directory(con):
         })
         for o in mine:
             m = sc[o["id"]]
-            out_ops.append({
-                "id": o["id"], "company_key": r["key"], "company": names.get(r["key"]) or o.get("company"), "title": o["title"],
-                "location": o["location"], "url": o["url"], "department": o.get("department") or "", "work_mode": o.get("work_mode") or "",
-                "kind": o.get("kind") or "", "posted_at": o.get("posted_at") or "", "first_seen": o.get("first_seen") or "",
-                "last_seen": o.get("last_seen") or "", "score": m["score"], "band": m["band"], "parts": m["parts"],
-                "matched": m["matched"], "missing": m["missing"], "preferred_matched": m["preferred_matched"],
-                "exp_ok": m["exp_ok"], "verdict": m["verdict"], "advice": m["advice"],
+            out_ops.append({  # compact: the full breakdown loads when a role is opened (/api/openings/{id})
+                "id": o["id"], "company_key": r["key"], "title": o["title"], "location": o["location"], "url": o["url"],
+                "department": o.get("department") or "", "work_mode": o.get("work_mode") or "", "kind": o.get("kind") or "",
+                "posted_at": (o.get("posted_at") or "")[:10], "first_seen": (o.get("first_seen") or "")[:16],
+                "last_seen": (o.get("last_seen") or "")[:16], "score": m["score"], "band": m["band"],
+                "matched": m["matched"][:5], "missing": m["missing"][:4], "exp_ok": m["exp_ok"],
+                "exp": m["parts"]["experience"][2],
             })
     closed = [dict(r) for r in con.execute("""SELECT id, company_key, company, title, closed_at FROM openings
                                               WHERE closed_at >= ? ORDER BY closed_at DESC LIMIT 100""",
@@ -157,6 +173,7 @@ def opening_detail(con, oid):
     d = dict(r)
     d["kind"] = d.get("kind") or ""
     d["match"] = scores(con, [d])[oid]
+    d["description"] = (d.get("description") or "")[:3000]
     return d
 
 

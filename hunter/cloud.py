@@ -191,6 +191,12 @@ def _site_urls(client):
     for key in ("/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info", "/api/queue/manual"):
         ids += [j["id"] for j in out.get(key) or []]
     ids += [j["id"] for j in (out.get("/api/overview") or {}).get("top", [])]
+    # match details for the Companies page (the roles worth opening)
+    for o in sorted((out.get("/api/directory") or {}).get("openings", []), key=lambda o: -o["score"])[:400]:
+        if o["score"] >= 60:
+            r = client.get(f"/api/openings/{o['id']}")
+            if r.status_code == 200:
+                out[f"/api/openings/{o['id']}"] = r.json()
     for i in list(dict.fromkeys(ids))[:900]:
         r = client.get(f"/api/jobs/{i}")
         if r.status_code == 200:

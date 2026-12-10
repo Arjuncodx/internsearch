@@ -999,6 +999,7 @@ def run_cycle(con, force_report=False, sources=None):
         log.warning("company check failed: %s", e)
     try:  # in-app notifications: new Strong / Excellent matches from checked employers
         from . import intel
+        intel.directory_cached(con, fresh=True)  # score new openings now, not on the next visit
         n = intel.make_notifications(con)
         if n:
             event(con, "found", f"{n} new strong match{'es' if n > 1 else ''} for your resume (see the bell)")

@@ -20,7 +20,7 @@ from .sources import polite
 log = logging.getLogger("hunter")
 
 RECHECK_DAYS = 30
-BATCH = 12
+BATCH = 6
 GOOD = "employer"
 OPEN = ("new", "scored", "queued", "ready", "manual", "approval", "needs_info")
 
@@ -28,18 +28,21 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS company_verdicts (
   key TEXT PRIMARY KEY, name TEXT, website TEXT, verdict TEXT, reason TEXT, how TEXT, checked_at TEXT)"""
 
 # Signs on a company's own home page that it sells courses / certificates / placements, or supplies staff.
-SIGNS = re.compile(
+# Two different STRONG signs block the company without asking the AI; WEAK signs are only shown to the AI
+# (a software company also says "book a demo", a hiring platform says "recruitment").
+STRONG = re.compile(
     r"\b(enrol+ now|enrol+ today|course fees?|our courses|explore (?:our )?courses|all courses|"
     r"certification (?:course|program(?:me)?)s?|internship (?:program(?:me)?s? )?(?:with|and|\+|&) certificates?|"
-    r"internship certificates?|certificate of (?:internship|completion)|placement (?:guarantee|assistance|support)|"
-    r"(?:100|hundred) ?% (?:job|placement)|job guarantee|guaranteed (?:job|placement)|pay after placement|"
-    r"batch(?:es)? start|upcoming batch(?:es)?|new batch|book a (?:free )?demo|free demo class|free counsell?ing|"
-    r"learn from (?:industry )?experts|training (?:and|&) placement|industrial training|summer training|"
-    r"winter training|live (?:online )?classes|bootcamps?|virtual internships?|students? enrolled|learners|"
-    r"alumni placed|hire from us|hire our (?:students|graduates)|staffing (?:solutions|services|agency)|"
-    r"manpower (?:supply|services|solutions)|recruitment (?:agency|services|solutions|consultants?)|"
-    r"talent acquisition services|we hire for|our clients are hiring|placement consultancy|"
-    r"skill development (?:courses|programs?)|upskilling programs?|career (?:launch|accelerator) program)", re.I)
+    r"internship certificates?|certificate of internship|placement (?:guarantee|assistance)|"
+    r"(?:100|hundred) ?% (?:placement|job (?:guarantee|assistance|assurance))|job guarantee|guaranteed (?:job|placement)|"
+    r"pay after placement|batch(?:es)? start|upcoming batch(?:es)?|free demo class|free counsell?ing|"
+    r"training (?:and|&) placement|industrial training|summer training|winter training|live (?:online )?classes|"
+    r"virtual internships?|students? enrolled|alumni placed|hire from us|hire our (?:students|graduates)|"
+    r"staffing (?:solutions|services|agency)|manpower (?:supply|services|solutions)|placement consultancy)", re.I)
+WEAK = re.compile(
+    r"\b(bootcamps?|learners|learn from (?:industry )?experts|recruitment (?:agency|services|solutions|consultants?)|"
+    r"talent acquisition services|we hire for|our clients are hiring|skill development|upskilling|"
+    r"career (?:launch|accelerator) program|certificate of completion|book a (?:free )?demo)", re.I)
 
 
 def setup(con):
@@ -50,9 +53,18 @@ def key(company):
     return filtering.norm_key(company or "", "").split("|")[0]
 
 
+def _distinct(rx, text):  # "100% placement" and "100 % placement" are one sign
+    return sorted({re.sub(r"[\s%]+", " ", m.group(1).lower()).strip() for m in rx.finditer(text or "")})
+
+
 def signs(text):
-    """Distinct course-selling / staffing signs in a page's text."""
-    return sorted({m.group(1).lower() for m in SIGNS.finditer(text or "")})
+    """Distinct strong course-selling / staffing signs in a page's text."""
+    return _distinct(STRONG, text)
+
+
+def hints(text):
+    """Weaker signs, passed to the AI only."""
+    return _distinct(WEAK, text)
 
 
 def _visible(html):
@@ -123,6 +135,8 @@ def _ask(items):
                       f"COURSE/STAFFING SIGNS ON HOME PAGE: {', '.join(it['signs']) or 'none'}\n"
                       f"THEIR LISTINGS: {it['jobs'][:700]}")
     res = llm.ask_json(PROMPT.format(blocks="\n\n".join(blocks)), 0.0)
+    if isinstance(res, dict) and "verdict" in res:  # a single object instead of the list
+        res = {"results": [res]}
     items_out = res.get("results", []) if isinstance(res, dict) else res if isinstance(res, list) else []
     out = {}
     for k, x in enumerate(items_out or [], 1):
@@ -170,6 +184,12 @@ def run(con, limit=240, deadline=None):
             return
         try:
             answers = _ask(batch)
+            if len(batch) > 1:  # companies the reply skipped: ask about each on its own
+                for i, it in enumerate(batch, 1):
+                    if i not in answers:
+                        one = _ask([it])
+                        if 1 in one:
+                            answers[i] = one[1]
         except Exception as e:  # AI unavailable: these stay unchecked (held back) and are tried next run
             log.warning("company check: AI failed (%s); %d companies wait for the next run", e, len(batch))
             batch.clear()
@@ -192,13 +212,14 @@ def run(con, limit=240, deadline=None):
             break
         name = jobs[0]["company"]
         site = _website(con, name)
-        page, found = "", []
+        page, found, weak = "", [], []
         if site:
             r = polite.get(site)
             if r is not None and r.status_code == 200:
                 title, desc, text = _visible(r.text)
                 page = f"{title} | {desc} | {text[:1200]}"
                 found = signs(f"{title} {desc} {text[:20000]}")
+                weak = hints(f"{title} {desc} {text[:20000]}")
         if len(found) >= 2:  # clearly selling courses / certificates / staff: no AI needed
             _store(con, k, name, site, "course_seller", "home page: " + ", ".join(found[:4]), "site")
             _block(con, name, "home page shows " + ", ".join(found[:3]))
@@ -206,7 +227,7 @@ def run(con, limit=240, deadline=None):
             con.commit()
             continue
         listing = " || ".join(f"{j['title']}: {re.sub(r'\s+', ' ', (j['description'] or ''))[:300]}" for j in jobs[:2])
-        batch.append({"key": k, "name": name, "site": site, "page": page, "signs": found, "jobs": listing})
+        batch.append({"key": k, "name": name, "site": site, "page": page, "signs": found + weak, "jobs": listing})
         if len(batch) >= BATCH:
             flush()
     flush()

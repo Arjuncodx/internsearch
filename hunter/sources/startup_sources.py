@@ -14,6 +14,7 @@ read it); what the directory says about it (sector, technology, founded) is kept
 Also: load_pincodes() downloads the India Post PIN code -> district file once (for the district filter)."""
 import collections
 import csv
+import html
 import io
 import json
 import re
@@ -40,7 +41,7 @@ def _meta(con, site, source, **kw):
 
 def _nice(name):
     """'QKOPY ONLINE SERVICES PRIVATE LIMITED' -> 'Qkopy Online Services'."""
-    n = re.sub(r"\b(private limited|pvt\.? ?ltd\.?|limited|ltd\.?|llp|opc|\(opc\))\b", "", name or "", flags=re.I).strip(" ,.-")
+    n = re.sub(r"\b(private limited|pvt\.? ?ltd\.?|limited|ltd\.?|llp|opc|\(opc\))\b", "", html.unescape(name or ""), flags=re.I).strip(" ,.-")
     return n.title() if n.isupper() else n
 
 
@@ -338,4 +339,4 @@ def from_failory(con):
     return n
 
 
-COLLECTORS.update({"iitm_respark": from_iitm_respark, "failory": from_failory})
+COLLECTORS.update({"iitm_respark": from_iitm_respark})  # Failory: its page markup gave no entries; left out

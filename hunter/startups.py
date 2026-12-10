@@ -11,6 +11,7 @@ between requests to one site, a clear user agent), and keeps:
   - where it is: city, district, state (PIN code on its pages, the directory's city, or known city names)
 Course sellers, certificate-internship providers and staffing agencies (company_check) are left out.
 Nothing here is guessed: a field the site doesn't show stays empty."""
+import html as _html
 import json
 import re
 import threading
@@ -234,9 +235,9 @@ def _meta(html):
                 r'<meta[^>]+content=["\']([^"\']{20,400})["\'][^>]+(?:name|property)=["\'](?:og:)?description'):
         m = re.search(pat, html or "", re.I)
         if m:
-            return re.sub(r"\s+", " ", m.group(1)).strip()
+            return re.sub(r"\s+", " ", _html.unescape(_html.unescape(m.group(1)))).strip()
     m = re.search(r"<title[^>]*>([^<]{3,160})</title>", html or "", re.I)
-    return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+    return re.sub(r"\s+", " ", _html.unescape(m.group(1))).strip() if m else ""
 
 
 _LINK = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']([^\"'#]+)[\"'][^>]*>([\s\S]{0,200}?)</a>", re.I)
@@ -458,6 +459,10 @@ def listing(con):
             roles.setdefault(r["company_key"], []).append(dict(r))
     except Exception:
         pass
+    meta = {}
+    if con.execute("SELECT name FROM sqlite_master WHERE name='startup_meta'").fetchone():
+        for m in con.execute("SELECT * FROM startup_meta"):
+            meta[m["domain"]] = dict(m)
     out = []
     for r in con.execute("SELECT * FROM startups WHERE status='ok'"):
         s = dict(r)
@@ -471,6 +476,20 @@ def listing(con):
         s["roles"] = [{k: x[k] for k in ("id", "title", "location", "url", "score", "first_seen")} for x in rs[:12]]
         s["roles_count"], s["roles_good"] = len(rs), good
         s["best_role"] = rs[0]["score"] if rs else 0
+        # what the directory that listed it says (sector / technology tags) lifts the reading of its own site
+        m = meta.get(s["key"]) or {}
+        tagtext = f"{m.get('tech', '')} {m.get('sector', '')}"
+        s["tags"] = tagtext.strip(" ,")[:160]
+        if re.search(r"\bAI\b|artificial intelligence|machine learning|\bML\b|deep ?tech|computer vision|\bNLP\b", tagtext, re.I):
+            s["ai"] = max(s["ai"], 0.5)
+        if re.search(r"generative|\bLLM|GenAI|large language", tagtext, re.I):
+            s["llm"] = max(s["llm"], 0.5)
+        if re.search(r"big data|analytics|data science", tagtext, re.I):
+            s["data"] = max(s["data"], 0.45)
+        if re.search(r"IT/ITeS|software|SaaS|web tech|mobile app|enterprise", tagtext, re.I):
+            s["software"] = max(s["software"], 0.45)
+        if not s.get("district") and m.get("district"):
+            s["district"] = m["district"]
         # how close its work is to yours (AI / LLM first, then data, then software)
         s["fit"] = round(max(100 * s["llm"], 85 * s["ai"], 70 * s["data"], 65 * s["software"]))
         s.pop("careers_page_html", None)

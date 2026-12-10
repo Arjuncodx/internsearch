@@ -124,6 +124,23 @@ Setup once:
 4. Actions > hourly > Run workflow (first run). After that it runs by itself every hour.
 Don't run `start.bat` at the same time, or both copies would prepare the same applications.
 
+## Startups page
+
+Indian startups only, South India first (Tamil Nadu first of all). Startups come from public directories that allow
+reading (Kerala Startup Mission, beststartup.in city lists, IIT Madras Research Park, Antler India, AI startup lists
+on GitHub). Then each startup's own website is read (home, careers, contact, about pages; robots.txt obeyed):
+- what it works on (AI / LLM, software, data);
+- city, district and state (PIN codes from the India Post directory);
+- the emails written on its pages (careers / HR first; an email a site hides is left hidden);
+- its careers page and open roles, with your match score.
+
+Course sellers and staffing agencies are left out. "Chance to hear back" is an estimate from what the site shows
+(an HR email, open roles, interns welcome, Tamil Nadu), with its reasons, never a promise. "Write email" opens
+Gmail with a note built only from facts in your profile; you attach the resume and press Send.
+
+Run the collection again: `python -c "from hunter.db import connect; from hunter.sources import startup_sources as s; c=connect(); s.run_quick(c); s.from_beststartup(c); s.from_ksum(c)"`
+then `python -c "from hunter import startups; startups.run(limit=20000)"`.
+
 ## Web app
 **Home** (the five steps with live numbers: searched → removed → for you → your turn → applied, and jobs per source) ·
 **Find jobs** (one list with all filters) · **To do** (1 emails to HR ready to send, 2 questions, 3 forms started but not

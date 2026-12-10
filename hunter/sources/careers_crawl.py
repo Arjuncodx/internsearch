@@ -270,8 +270,11 @@ def _south_sql():
 
 def due(con, limit):
     now = now_ist().isoformat()
+    # startups whose own site was read come first (the Startups page shows their roles)
+    st = ("(key IN (SELECT company_key FROM startups WHERE status='ok')) DESC, "
+          if con.execute("SELECT 1 FROM sqlite_master WHERE name='startups'").fetchone() else "")
     tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
-                             ORDER BY relevant_ever DESC, """ + _south_sql() + """ DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
+                             ORDER BY """ + st + """relevant_ever DESC, """ + _south_sql() + """ DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
                              (last_checked='') DESC, next_check LIMIT ?""",
                           (now, limit)).fetchall()
     # websites without a known careers page: new ones first, then ones whose last search failed long enough ago

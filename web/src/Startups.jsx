@@ -23,7 +23,7 @@ function Mark({ name, size = "h-10 w-10 text-[13px]" }) {
 }
 const host = (u) => (u || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "");
 const tags = (s) => [s.llm >= 0.2 && "LLM / GenAI", s.llm < 0.2 && s.ai >= 0.35 && "AI / ML", s.software >= 0.35 && "Software", s.data >= 0.3 && "Data"].filter(Boolean);
-const bet = (s, f) => Math.round(0.45 * FOCUS[f].score(s) + 0.4 * s.reach + 0.15 * s.best_role);
+const bet = (s, f) => Math.round(0.45 * FOCUS[f].score(s) + 0.4 * s.reach + 0.15 * s.best_role + (s.state === "Tamil Nadu" ? 12 : STATES.includes(s.state) ? 4 : 0));
 
 // ---------------------------------------------------------------- the email (only facts from your profile)
 function draft(s, focus, prof, P) {
@@ -80,6 +80,7 @@ function Detail({ s, focus, prof, P, onState, onClose, toast }) {
         <span>{[s.city, s.district && s.district !== s.city ? `${s.district} district` : "", s.state].filter(Boolean).join(", ") || "Location not on their site"}{s.pincode ? ` · PIN ${s.pincode}` : ""}</span>
       </div>
       {s.about && <p className="mt-3 text-[14px] leading-relaxed text-slate-700">{s.about}</p>}
+      {s.tags && <div className="mt-3 flex flex-wrap gap-1.5">{[...new Set(s.tags.split(/\s*,\s*/).filter(Boolean))].slice(0, 8).map((t) => <span key={t} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-600">{t}</span>)}</div>}
 
       {/* contact */}
       <section className="mt-6">
@@ -233,17 +234,17 @@ export default function Startups({ api, isStatic, toast, P }) {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search startups, cities, roles" className="input !pl-9" />
         </div>
-        <select value={f.state} onChange={(e) => setF({ ...f, state: e.target.value, district: "" })} className="input !w-auto cursor-pointer">
+        <select value={f.state} onChange={(e) => setF({ ...f, state: e.target.value, district: "" })} className="input !w-auto cursor-pointer max-sm:!w-full">
           <option value="south">South India ({STATES.reduce((n, s) => n + (stateCounts[s] || 0), 0)})</option>
           {STATES.map((s) => <option key={s} value={s}>{s} ({stateCounts[s] || 0})</option>)}
           <option value="all">All India ({base.length})</option>
           {Object.entries(stateCounts).filter(([s]) => s && !STATES.includes(s)).sort((a, b) => b[1] - a[1]).map(([s, n]) => <option key={s} value={s}>{s} ({n})</option>)}
         </select>
-        <select value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} className="input !w-auto cursor-pointer" disabled={!districts.length}>
+        <select value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} className="input !w-auto cursor-pointer max-sm:!w-full" disabled={!districts.length}>
           <option value="">All districts</option>
           {districts.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
         </select>
-        <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className="input !w-auto cursor-pointer">
+        <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className="input !w-auto cursor-pointer max-sm:!w-full">
           <option value="best">Best bets</option><option value="reach">Chance to hear back</option><option value="fit">Closest to {FOCUS[focus].label}</option>
           <option value="roles">Most open roles</option><option value="name">A–Z</option>
         </select>

@@ -9,6 +9,7 @@ import Find from "./Find.jsx";
 import { Facts, HowLine, JobRow, KIND, Logo, MainButton, Match, daysOld, isRemote, placeOf, stage } from "./jobui.jsx";
 import CareersBoard from "./CareersBoard.jsx";
 import Companies, { NotificationBell, ResumeProfile } from "./Intel.jsx";
+import Startups from "./Startups.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
@@ -916,6 +917,7 @@ export default function App() {
   const NAV = [
     ["home", "Home"],
     ["find", "Jobs"],
+    ["startups", "Startups"],
     ["companies", "Companies"],
     ["todo", "To do", todoN],
     ["applied", "Applied"],
@@ -955,6 +957,7 @@ export default function App() {
         </div>
       </header>
       <main className="min-h-[70vh] px-4 py-6 md:px-6 md:py-8">
+        {page === "startups" && <Startups api={api} isStatic={STATIC} toast={toast} P={P} />}
         {(page === "companies" || page === "careers") && <Companies api={api} act={act} opened={opened} go={go} initialTab={page === "careers" ? "careers" : null}
           careers={<CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />} />}
         <div className="mx-auto max-w-5xl md:px-2">

@@ -59,18 +59,23 @@ def level_ok(title):
 SOUTH_CODES = re.compile(r"(?:^|[\s,(])(TN|KA|KL|TS|TG|AP|PY)(?:$|[\s,)])")  # Indeed India writes states as codes: "TN, India"
 
 
+def _has(loc, words):
+    """Whole-word match: "india" must not match "Indiana"."""
+    return any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", loc) for w in words)
+
+
 def region(location):
     loc = (location or "").lower()
     lc = CONFIG["locations"]
-    if SOUTH_CODES.search(location or "") and not any(w in loc for w in lc.get("south_india_words") or []):
+    if SOUTH_CODES.search(location or "") and not _has(loc, lc.get("south_india_words") or []):
         return "tamil_nadu" if SOUTH_CODES.search(location).group(1) == "TN" else "south_india"
-    if any(w in loc for w in lc["tamil_nadu_words"]):
+    if _has(loc, lc["tamil_nadu_words"]):
         return "tamil_nadu"
-    if any(w in loc for w in lc.get("south_india_words") or []):
+    if _has(loc, lc.get("south_india_words") or []):
         return "south_india"
-    if any(w in loc for w in lc["india_words"]):
+    if _has(loc, lc["india_words"]):
         return "india"
-    if any(w in loc for w in lc["remote_words"]):
+    if _has(loc, lc["remote_words"]):
         return "remote"
     return "abroad" if loc.strip() else "unknown"
 
@@ -315,9 +320,9 @@ def _remote_locked_abroad(location):
     """'Remote (US)', 'Remote - Germany': remote, but only for residents of another country."""
     lc = CONFIG["locations"]
     loc = f" {(location or '').lower()} "
-    if any(w in loc for w in lc["india_words"]):
+    if _has(loc, lc["india_words"]):
         return False
-    if any(w in loc for w in lc.get("foreign_words") or []):
+    if _has(loc, lc.get("foreign_words") or []):
         return True
     rest = re.sub(r"[^a-z ]", " ", loc)
     for w in lc["remote_words"] + OPEN_REMOTE:

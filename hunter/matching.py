@@ -15,7 +15,7 @@ import re
 
 from . import filtering
 
-RULES_VERSION = 5  # bump when the scoring rules change: cached scores are recomputed
+RULES_VERSION = 6  # bump when the scoring rules change: cached scores are recomputed
 
 # canonical skill -> aliases (lower case). Only skills listed here are recognised, in jobs and on your profile.
 SKILLS = {
@@ -124,8 +124,8 @@ def years_asked(text):
 SOUTH = re.compile(r"tamil nadu|chennai|coimbatore|madurai|trichy|tiruchirappalli|salem|hosur|bengaluru|bangalore|karnataka|mysore|mysuru|"
                    r"mangalore|kerala|kochi|cochin|trivandrum|thiruvananthapuram|kozhikode|hyderabad|telangana|andhra|visakhapatnam|"
                    r"vijayawada|puducherry|pondicherry", re.I)
-INDIA = re.compile(r"india|mumbai|pune|delhi|gurgaon|gurugram|noida|kolkata|ahmedabad|jaipur|indore|chandigarh|bhubaneswar|"
-                   r"lucknow|nagpur|surat|vadodara|kochi", re.I)
+INDIA = re.compile(r"(?<![a-z])(?:india(?!na)|bharat|mumbai|pune|delhi|gurgaon|gurugram|noida|kolkata|ahmedabad|jaipur|indore|chandigarh|bhubaneswar|"
+                   r"lucknow|nagpur|surat|vadodara|kochi|kolkata|bhopal|patna|ranchi|guwahati|dehradun|goa|mohali)(?![a-z])", re.I)
 
 
 SENIOR_RX = re.compile(r"\b(senior|sr\.?|lead|staff|principal|manager|director|head of|vp|vice president|architect|"

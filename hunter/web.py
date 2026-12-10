@@ -717,6 +717,30 @@ def directory_api():
         con.close()
 
 
+@app.get("/api/startups")
+def startups_api():
+    """Every Indian startup read so far: what it does, where, public emails, open roles, fit and reach estimate."""
+    from . import startups
+    con = connect()
+    try:
+        return startups.listing(con)
+    finally:
+        con.close()
+
+
+@app.post("/api/startups/{key}/state")
+def startups_state(key: str, body: dict = Body(...)):
+    from . import startups
+    con = connect()
+    try:
+        startups.set_state(con, key, body.get("state", ""))
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        con.close()
+
+
 @app.get("/api/openings/{oid}")
 def opening_api(oid: str):
     from . import intel

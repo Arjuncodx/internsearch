@@ -7,7 +7,7 @@ Companies judged course sellers, certificate-internship providers or staffing ag
 import json
 from datetime import datetime, timedelta
 
-from . import candidate, company_check, matching, openings
+from . import candidate, company_check, filtering, matching, openings
 from .common import now_ist
 
 SCHEMA = """
@@ -76,6 +76,19 @@ def _all_openings(con):
     return list(rows.values())
 
 
+def in_india(location, strict=False):
+    """True for a role located in India. strict (company of unknown country): the location must name India or an
+    Indian place; a bare "Remote" doesn't count. Not strict (Indian company): anything not abroad counts."""
+    loc = location or ""
+    if matching.INDIA.search(loc) or matching.SOUTH.search(loc):
+        return True
+    if filtering.SOUTH_CODES.search(loc) and not strict:  # "TN" is Tamil Nadu only at an Indian company
+        return True
+    if matching.FOREIGN.search(loc):
+        return False
+    return not strict
+
+
 def _region(city, country, india):
     from .common import CONFIG
     words = [w.lower() for w in CONFIG["locations"]["south_india_words"]]
@@ -132,14 +145,20 @@ def directory(con):
             continue  # course seller / certificate mill / staffing agency: never shown
         if _bad_name(r["name"] or r["domain"] or ""):
             continue
-        mine = by_co.get(r["key"], [])
+        indian = (r["country"] or "").lower() == "india"
+        # India only: roles abroad are dropped; a company of unknown country needs a role that says India
+        mine = [o for o in by_co.get(r["key"], []) if in_india(o.get("location"), strict=not indian)]
+        if not mine and not indian:
+            continue
+        if not mine and not (r["openings"] or 0):
+            continue
         ms = [sc[o["id"]]["score"] for o in mine]
         companies.append({
             "key": r["key"], "name": r["name"] or r["domain"] or r["key"], "domain": r["domain"], "website": r["website"],
             "city": r["city"], "region": _region(r["city"], r["country"], r["india"]), "careers_url": r["careers_url"],
             "board": r["ats"], "source": r["origin"], "last_checked": r["last_checked"], "next_check": r["next_check"],
             "last_result": r["last_result"], "fails": r["fails"],
-            "openings": max(r["openings"] or 0, len(mine)), "stored": len(mine),
+            "openings": len(mine) if not indian else max(r["openings"] or 0, len(mine)), "stored": len(mine),
             "matches": sum(1 for s in ms if s >= 60), "strong": sum(1 for s in ms if s >= 75), "best": max(ms) if ms else 0,
             "new_week": sum(1 for o in mine if (o.get("first_seen") or "") >= week),
             "verified": v["verdict"] if v else "", "verify_reason": v["reason"] if v else "",

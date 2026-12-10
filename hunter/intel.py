@@ -166,6 +166,17 @@ def make_notifications(con):
     open to freshers. Each job is announced once. Returns how many were added."""
     setup(con)
     ok = company_check.shown(con)
+    # unread ones that no longer qualify (rules or your profile changed, company blocked) are withdrawn
+    unread = [dict(r) for r in con.execute("""SELECT n.id nid, j.id, j.title, j.description, j.location, j.work_mode, j.kind, j.company
+                                              FROM notifications n JOIN jobs j ON j.id = n.job_id WHERE n.state='new'""")]
+    if unread:
+        sc = scores(con, unread)
+        for r in unread:
+            m = sc[r["id"]]
+            if m["score"] < NOTIFY_MIN or not m["exp_ok"] or company_check.key(r["company"]) not in ok or _bad_name(r["company"]):
+                con.execute("DELETE FROM notifications WHERE id=?", (r["nid"],))
+            else:
+                con.execute("UPDATE notifications SET score=?, band=? WHERE id=?", (m["score"], m["band"], r["nid"]))
     known = {r["job_id"] for r in con.execute("SELECT job_id FROM notifications")}
     rows = [dict(r) for r in con.execute(f"""SELECT id, company, title, location, url, description, work_mode, kind,
                                                     found_at, reason, score AS ai FROM jobs

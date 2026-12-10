@@ -15,7 +15,7 @@ import re
 
 from . import filtering
 
-RULES_VERSION = 3  # bump when the scoring rules change: cached scores are recomputed
+RULES_VERSION = 5  # bump when the scoring rules change: cached scores are recomputed
 
 # canonical skill -> aliases (lower case). Only skills listed here are recognised, in jobs and on your profile.
 SKILLS = {
@@ -87,7 +87,10 @@ FAMILIES = [
     ("qa", r"\b(qa|tester|testing|sdet|quality)\b"),
     ("mobile", r"\b(android|ios|mobile|flutter)\b"),
     ("design", r"\b(designer|ux|ui/ux|product design)\b"),
-    ("business", r"\b(sales|marketing|business development|hr|recruit\w*|operations|finance|accountant|customer|content writer|support)\b"),
+    ("business", r"\b(sales|marketing|business development|hr|recruit\w*|operations|finance|accountant|account executive|account manager|customer success|customer|content writer|support)\b"),
+    # "AI Video Creator", "AI Content Strategist", "AI Role Play": creative / content work that uses AI tools
+    ("creative", r"\b(video|editor|editing|content|creator|writer|writing|copywrit\w*|role[- ]?play|voice|graphic|animat\w*|"
+                 r"strategist|influencer|social media|illustrat\w*|tutor|trainer|annotat\w*)\b"),
     ("ai_ml", r"\b(ai|ml|machine learning|deep learning|llm|genai|gen ai|generative|nlp|computer vision|mlops|applied scientist|research engineer|data scientist|data science|prompt)\b"),
     ("data", r"\b(data analyst|analytics|business analyst|bi developer|power bi|data engineer|etl|data)\b"),
     ("frontend", r"\b(frontend|front-end|ui developer|web developer)\b"),
@@ -126,7 +129,7 @@ INDIA = re.compile(r"india|mumbai|pune|delhi|gurgaon|gurugram|noida|kolkata|ahme
 
 
 SENIOR_RX = re.compile(r"\b(senior|sr\.?|lead|staff|principal|manager|director|head of|vp|vice president|architect|"
-                       r"chief|founding engineer)\b", re.I)
+                       r"chief|founding engineer|co-?founder|ceo|cto|coo|cfo|cmo|cxo)\b", re.I)
 
 
 # a place outside India in a location line (country names, US state codes, big foreign cities)
@@ -135,7 +138,12 @@ FOREIGN = re.compile(r"(?i:\b(?:usa?|united states|u\.s\.|canada|uk|united kingd
                      r"latam|mexico|brazil|argentina|colombia|chile|australia|new zealand|singapore|japan|korea|china|"
                      r"hong kong|taiwan|philippines|vietnam|indonesia|malaysia|thailand|uae|dubai|saudi|qatar|israel|"
                      r"egypt|nigeria|kenya|south africa|turkey|ukraine|romania|serbia|seoul|tokyo|london|berlin|paris|"
-                     r"amsterdam|toronto|vancouver|sydney|melbourne|new york|san francisco|seattle|austin|boston)\b)|"
+                     r"amsterdam|toronto|vancouver|sydney|melbourne|new york|san francisco|seattle|austin|boston|"
+                     r"alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|"
+                     r"illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|"
+                     r"mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|north carolina|"
+                     r"north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|"
+                     r"texas|utah|vermont|virginia|wisconsin|wyoming)\b)|"
                      r"\b[A-Z][a-z]+,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|"
                      r"NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b")
 
@@ -171,11 +179,11 @@ def match(job, profile):
     if not fam:
         rv, rnote = 0.4, "role type unclear from the title"
     elif fam[0] in want:  # the most specific family decides ("DevSecOps ... Software" is DevOps)
-        rv, rnote = 1.0, f"a {_fam_name(fam[0])} role, which you want"
+        rv, rnote = 1.0, f"{_a(_fam_name(fam[0]))} role, which you want"
     elif want & RELATED.get(fam[0], set()):
-        rv, rnote = 0.6, f"a {_fam_name(fam[0])} role, related to what you want"
+        rv, rnote = 0.6, f"{_a(_fam_name(fam[0]))} role, related to what you want"
     else:
-        rv, rnote = 0.15, f"a {_fam_name(fam[0])} role, not what you're looking for"
+        rv, rnote = 0.15, f"{_a(_fam_name(fam[0]))} role, not what you're looking for"
     parts["role"] = (round(25 * rv), 25, rnote)
 
     # experience
@@ -242,6 +250,10 @@ def match(job, profile):
             "preferred_missing": sorted(pref - mine), "exp_ok": exp_ok, "advice": advice, "verdict": verdict}
 
 
+def _a(word):
+    return ("an " if word[:1].upper() in "AEIOU" else "a ") + word
+
+
 def _fam_name(f):
     return {"ai_ml": "AI / ML", "data": "data", "software": "software", "frontend": "frontend", "devops": "DevOps / cloud",
-            "qa": "testing / QA", "mobile": "mobile", "design": "design", "business": "business / non-tech"}.get(f, f)
+            "qa": "testing / QA", "mobile": "mobile", "design": "design", "business": "business / non-tech", "creative": "content / creative"}.get(f, f)

@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, profileSync, shared, toB64 } from "./store.js";
 import JobBoard from "./JobBoard.jsx";
+import CareersBoard, { fromCareers } from "./CareersBoard.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
@@ -433,35 +434,6 @@ function JobList({ jobs, kinds, title, sub, act, opened, only }) {
         </>
       )}
       {list.length > show && <button className="btn-ghost mt-4 w-full" onClick={() => setShow(show + 40)}>Show more ({list.length - show} left)</button>}
-    </div>
-  );
-}
-
-// ================================================================ Careers pages
-const fromCareers = (r) => (r.source || "").startsWith("careers:");
-const ATS_NAME = { page: "own website", keka: "Keka", zoho: "Zoho Recruit", zohocom: "Zoho Recruit", freshteam: "Freshteam",
-  greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", recruitee: "Recruitee", breezy: "Breezy",
-  teamtailor: "Teamtailor", personio: "Personio", bamboohr: "BambooHR", rippling: "Rippling" };
-
-function Careers({ jobs, act, opened }) {
-  const [co, setCo] = useState(null);
-  useEffect(() => { api.get("/api/companies").then(setCo).catch(() => setCo({})); }, []);
-  const n = (k) => (co && co[k] != null ? Number(co[k]).toLocaleString("en-IN") : "…");
-  const mine = (jobs || []).filter(fromCareers);
-  const by = mine.reduce((m, r) => { const k = r.source.split(":")[1] || "page"; m[k] = (m[k] || 0) + 1; return m; }, {});
-  return (
-    <div className="fade">
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[[n("companies"), "companies watched"], [n("checked"), "careers pages checked"], [n("with_india_openings"), "hiring in India"],
-          [mine.length, "openings for you now"]].map(([v, l]) => (
-          <div key={l} className="card px-4 py-3"><div className="text-2xl font-bold tabular-nums">{v}</div><div className="text-sm text-slate-500">{l}</div></div>
-        ))}
-      </div>
-      {co?.last_run && <div className="mb-4 text-sm text-slate-500">Last check: {co.last_run}.</div>}
-      {Object.keys(by).length > 0 && <div className="mb-4 flex flex-wrap gap-2 text-sm">{Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
-        <span key={k} className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">{ATS_NAME[k] || k}: <b>{v}</b></span>)}</div>}
-      <JobList jobs={jobs} only={fromCareers} act={act} opened={opened} title="Careers pages"
-        sub="Openings read straight from Indian companies' own careers pages and job boards (Keka, Zoho Recruit, Greenhouse, Lever…), not from job sites. Course sellers and foreign-only roles are removed." />
     </div>
   );
 }
@@ -992,13 +964,13 @@ export default function App() {
         <StatusLine ov={ov} running={running} />
         <main className="min-h-[70vh] px-4 py-6 md:px-6">
           {page === "browse" && <JobBoard jobs={jobs} openJob={setJob} onRun={STATIC ? null : run} running={running} />}
+          {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} />}
           <div className="mx-auto max-w-4xl md:px-2">
             {page === "home" && <Home jobs={jobs} ov={ov} P={P} act={act} go={go} opened={opened} pending={pending} />}
             {page === "internships" && <JobList jobs={jobs} kinds={["internship"]} act={act} opened={opened} title="Internships"
               sub="Matched to your resume, best first. Fake, paid-to-join, old and far-away ones are already removed." />}
             {page === "jobs" && <JobList jobs={jobs} kinds={["fresher", "job"]} act={act} opened={opened} title="Fresher jobs"
               sub="Entry-level jobs that fit your resume. Internships come first on the Internships page." />}
-            {page === "careers" && <Careers jobs={jobs} act={act} opened={opened} />}
             {page === "applied" && <Applied apps={apps} jobs={jobs} act={act} pending={pending} />}
             {page === "profile" && <Profile P={P} toast={toast} />}
             {page === "autofill" && <Autofill P={P} />}

@@ -592,9 +592,23 @@ def companies(limit: int = 200):
     try:
         out = careers_crawl.summary(con)
         out["last_run"] = meta_get(con, "careers_last", "")
-        out["with_openings"] = [dict(r) for r in con.execute(
-            """SELECT name, domain, ats, careers_url, city, last_checked, last_result, relevant FROM companies
-               WHERE relevant>0 ORDER BY last_checked DESC LIMIT ?""", (limit,))]
+        out["last_run_at"] = meta_get(con, "careers_last_at", "")
+        south = careers_crawl._south_sql()
+        region = f"CASE WHEN {south} THEN 'south' WHEN country='India' OR india=1 THEN 'india' ELSE 'other' END"
+        q = lambda sql: con.execute(sql).fetchone()[0]
+        out["south_companies"] = q(f"SELECT COUNT(*) FROM companies WHERE status IN ('tracked','new') AND {south}")
+        out["checked_today"] = q("SELECT COUNT(*) FROM companies WHERE last_checked >= datetime('now', '-1 day')")
+        # companies behind the openings on the page, plus every company with openings in your roles
+        names = [r[0].lower() for r in con.execute(
+            "SELECT DISTINCT company FROM jobs WHERE source LIKE 'careers:%' AND status IN "
+            "('new','scored','queued','ready','manual','approval','needs_info')") if r[0]]
+        rows = con.execute(
+            f"""SELECT name, domain, website, ats, careers_url, city, country, last_checked, relevant, openings,
+                       {region} AS region FROM companies
+                WHERE status='tracked' AND (relevant>0 OR lower(name) IN ({','.join('?' * len(names)) or "''"}))
+                ORDER BY {south} DESC, relevant DESC, last_checked DESC LIMIT ?""", (*names, max(limit, len(names) + 200)))
+        out["companies_list"] = [dict(r) for r in rows]
+        out["with_openings"] = [c for c in out["companies_list"] if c["relevant"]][:limit]
         return out
     finally:
         con.close()

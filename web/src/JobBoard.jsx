@@ -9,9 +9,9 @@ import {
 const PASTEL = ["#e5e1fb", "#d7e9fb", "#d4f5da", "#f7dadd", "#e9eaef", "#fbe7cf", "#f2efc8", "#d9f2f1"];
 const hash = (s) => [...(s || "?")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-const DAY = 86400e3;
-const when = (r) => new Date(r.posted_at || r.found_at || Date.now());
-const daysOld = (r) => {
+export const DAY = 86400e3;
+export const when = (r) => new Date(r.posted_at || r.found_at || Date.now());
+export const daysOld = (r) => {
   const d = when(r);
   const start = new Date(); start.setHours(0, 0, 0, 0);
   return d >= start ? 0 : Math.ceil((start - d) / DAY);
@@ -37,20 +37,20 @@ export const cityOf = (r) => {
   return ALIAS[first.toLowerCase()] || first.replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const KIND = { internship: "Internship", fresher: "Fresher role", job: "Full-time job" };
-const MODE = { onsite: "Office", hybrid: "Hybrid", remote: "Remote" };
+export const KIND = { internship: "Internship", fresher: "Fresher role", job: "Full-time job" };
+export const MODE = { onsite: "Office", hybrid: "Hybrid", remote: "Remote" };
 const COMP = { low: "Low competition", medium: "Medium competition", high: "High competition" };
 const STATE = { approval: "Ready to send", needs_info: "Needs your answer", manual: "Apply on their website", queued: "Being written", scored: "Lower match" };
 
 const payText = (p) => (!p || /not (listed|mentioned)|unknown|none/i.test(p) ? "" : p.replace(/\s+/g, " ").replace(/^₹ /, "₹").trim());
 
-const SAVED_KEY = "is_saved";
-const loadSaved = () => new Set(JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"));
+export const SAVED_KEY = "is_saved";
+export const loadSaved = () => new Set(JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"));
 
 const EMPTY = { text: "", period: "all", kinds: [], modes: [], cities: [], comps: [], states: [], min: 0, max: 100, saved: false };
 
 // ---------------------------------------------------------------- small pieces
-function Check({ on, label, n, onClick }) {
+export function Check({ on, label, n, onClick }) {
   return (
     <label className="flex cursor-pointer items-center gap-3 py-1.5 text-[15px] text-slate-700 hover:text-slate-950">
       <input type="checkbox" className="check" checked={on} onChange={onClick} />
@@ -60,7 +60,7 @@ function Check({ on, label, n, onClick }) {
   );
 }
 
-function Group({ title, children, extra }) {
+export function Group({ title, children, extra }) {
   return (
     <div className="border-t border-slate-100 pt-5 first:border-0 first:pt-0">
       <div className="mb-2 flex items-center justify-between">
@@ -72,7 +72,7 @@ function Group({ title, children, extra }) {
 }
 
 // match-score histogram with a two-handle slider, like a salary-range filter
-function Range({ jobs, min, max, set }) {
+export function Range({ jobs, min, max, set }) {
   const bins = useMemo(() => {
     const b = Array(20).fill(0);
     jobs.forEach((r) => { b[Math.min(19, Math.floor((r.score ?? 0) / 5))] += 1; });
@@ -104,7 +104,7 @@ function Range({ jobs, min, max, set }) {
   );
 }
 
-function Logo({ name, dark }) {
+export function Logo({ name, dark }) {
   const letters = (name || "?").replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()
     || (name || "?").slice(0, 2).toUpperCase();
   const h = hash(name) % 360;
@@ -116,7 +116,7 @@ function Logo({ name, dark }) {
   );
 }
 
-function JobCard({ r, i, saved, onSave, onOpen }) {
+export function JobCard({ r, i, saved, onSave, onOpen, tags }) {
   const bg = PASTEL[hash(r.id) % PASTEL.length];
   const pay = payText(r.pay);
   const d = daysOld(r);
@@ -146,7 +146,7 @@ function JobCard({ r, i, saved, onSave, onOpen }) {
         <div className="mt-4 flex flex-wrap gap-1.5">
           <span className="pill">{KIND[r.kind] || "Job"}</span>
           <span className="pill">{MODE[r.work_mode] || "Office"}</span>
-          <span className={`pill ${r.competition === "low" ? "!border-emerald-600/30 !text-emerald-800" : ""}`}>{(COMP[r.competition] || "").replace(" competition", "")} competition</span>
+          {tags || <span className={`pill ${r.competition === "low" ? "!border-emerald-600/30 !text-emerald-800" : ""}`}>{(COMP[r.competition] || "").replace(" competition", "")} competition</span>}
         </div>
       </button>
       <div className="mt-5 flex items-center gap-2">

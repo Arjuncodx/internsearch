@@ -252,18 +252,26 @@ def _schedule(con, row, res):
 # Small Indian companies first: Indian job-board systems, Indian company lists, companies known to be in India.
 # European boards found in the web index (Personio, Teamtailor...) wait behind them.
 _INDIAN_FIRST = ("(country='India' OR ats IN ('keka','zoho','zohocom','freshteam') OR origin IN "
-                 "('yc','wikidata','github_list','companies.yaml','config.yaml','commoncrawl:kula'))")
+                 "('yc','wikidata','wikidata_south','infopark','technopark','github_list','companies.yaml','config.yaml',"
+                 "'commoncrawl:kula'))")
+
+
+def _south_sql():
+    """SQL that is 1 for a company in South India (its city, or a South Indian tech park / list)."""
+    words = [w.replace("'", "") for w in CONFIG["locations"]["south_india_words"]]
+    city = " OR ".join(f"lower(city) LIKE '%{w}%'" for w in words)
+    return f"(origin IN ('infopark','technopark','wikidata_south') OR {city})"
 
 
 def due(con, limit):
     now = now_ist().isoformat()
     tracked = con.execute("""SELECT * FROM companies WHERE status='tracked' AND (next_check='' OR next_check<=?)
-                             ORDER BY relevant_ever DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
+                             ORDER BY relevant_ever DESC, """ + _south_sql() + """ DESC, india DESC, """ + _INDIAN_FIRST + """ DESC,
                              (last_checked='') DESC, next_check LIMIT ?""",
                           (now, limit)).fetchall()
     # websites without a known careers page: new ones first, then ones whose last search failed long enough ago
     new_sites = con.execute("""SELECT * FROM companies WHERE status='new' OR (status='no_careers' AND next_check<=?)
-                               ORDER BY status='no_careers', added_at LIMIT ?""",
+                               ORDER BY status='no_careers', """ + _south_sql() + """ DESC, added_at LIMIT ?""",
                             (now, int(CFG.get("max_new_sites_per_run", 300)))).fetchall()
     return list(tracked), list(new_sites)
 
@@ -314,6 +322,7 @@ def crawl(con, max_companies=None, minutes=None, workers=None):
     text = (f"Checked the careers pages of {checked} companies ({total} watched): {openings} openings, "
             f"{relevant} in your roles")
     meta_set(con, "careers_last", text)
+    meta_set(con, "careers_last_at", now_ist().isoformat())
     if checked:
         event(con, "found", text)
     return jobs

@@ -20,7 +20,11 @@ Code: `hunter/sources/careers_crawl.py`, `discover_companies.py`, `ats.py` and `
 5. Only openings you can take are kept: located in India, or remote at a company that hires in India.
    A "Remote" role at a US company with no Indian openings, or a title naming another region ("Latin America", "EMEA"), is dropped.
 6. Openings in your roles go through the normal filter and AI check. Every new match is posted to the Telegram group once.
-   The website has a **Careers pages** tab with these openings and the crawler's counts.
+   The website has a **Careers pages** tab in the same style as Browse all: filters for where (South India, rest of
+   India, remote), state, city, job type, work style, match score, the board it was found on and company type, plus a
+   **Companies hiring** view with a link to each company's careers page.
+   South Indian companies (Tamil Nadu, Karnataka, Kerala, Telangana, Andhra Pradesh, Puducherry) are checked first.
+   Hiring agencies and HR outsourcing firms (e.g. "talentxplore", "… HR Solutions") are filtered out like course sellers.
 
 **How often a company is re-checked**
 
@@ -82,6 +86,9 @@ Thousands of companies are covered over a few days.
 | `companies.yaml`, `config.yaml` `career_pages` / `careers_crawl.extra_sites` | ~45 | your own lists |
 | YC open data `yc-oss.github.io/api/companies/all.json` | 165 active Indian companies | of 6,414 YC companies |
 | Wikidata query service | ~390 Indian software / IT companies with a website | thin on small firms |
+| Wikidata, South India | ~1,300 organisations headquartered in 27 South Indian cities, minus universities, hospitals, newspapers, TV and government bodies | big and mid-size firms mostly |
+| Infopark Kochi `infopark.in/companies` | companies in the park, with their websites | robots.txt allows; ~8 pages |
+| Technopark Thiruvananthapuram | ~500 companies via the directory the site itself loads (`/api/paginated-companies`) and each company's page for its website | robots.txt allows; resumes across runs |
 | GitHub `hemanth/bangalore-startups` `startups.json` | 1,788 Bangalore startups | old list; dead sites are dropped after a check |
 | GitHub `amit0rana/Indian-Startups`, `rideIT/IndianStartUpsHiring` | ~250 links | small, older lists |
 | GitHub `harshamv/Bangalore-startups-companies-list` | ~600 Bangalore startups | HTML links in the README |

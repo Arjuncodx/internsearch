@@ -538,6 +538,41 @@ def test_zoho_job_page_description_is_decoded():
     assert text.startswith("Experience: 1-3 years") and "Build ML models" in text and "2+ years" in text
 
 
+def test_south_india_parks_are_read():
+    con = fresh_db()
+    links = "".join(f'<a href="https://co{i}.in">Company {i}</a>' for i in range(4))
+    use(FakeWeb({
+        "https://technopark.in/api/paginated-companies": {"last_page": 1, "data": [{"id": 7, "company": "Kerala AI Labs"}]},
+        "https://technopark.in/company-details/7": '<div data-page="{&quot;props&quot;:{&quot;company&quot;:'
+                                                   '{&quot;website&quot;:&quot;https://keralaai.in&quot;}}}"></div>',
+    }))
+    real_get = polite.get
+    pages = iter([links, links, ""])  # two directory pages, then the end
+    polite.get = lambda url, **kw: Resp(200, next(pages, ""), url) if "infopark" in url else real_get(url, **kw)
+    try:
+        assert dc.from_infopark(con) == 4
+    finally:
+        polite.get = real_get
+    assert dc.from_technopark(con) == 1
+    row = con.execute("SELECT * FROM companies WHERE domain='keralaai.in'").fetchone()
+    assert row["city"] == "Thiruvananthapuram" and row["origin"] == "technopark"
+    assert meta_get(con, "technopark_complete") == "1"
+    assert dc.from_technopark(con) == 0  # already read: no second visit
+
+
+def test_home_page_links_to_other_companies_boards_are_ignored():
+    row = {"name": "Acme Labs Pvt Ltd", "domain": "acme.in", "website": "https://acme.in"}
+    assert dc._same_company(row, "acme") and dc._same_company(row, "acmelabs")
+    assert not dc._same_company(row, "wayground") and not dc._same_company(row, "files")
+
+
+def test_hiring_agencies_are_filtered():
+    from hunter.filtering import course_check
+    assert not course_check({"company": "talentxplore", "title": "ML Engineer"})[0]
+    assert not course_check({"company": "Prime HR Solutions", "title": "Intern"})[0]
+    assert course_check({"company": "Talentica Software", "title": "Intern"})[0]
+
+
 if __name__ == "__main__":
     real_request = polite.request
     failed = 0

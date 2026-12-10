@@ -137,7 +137,8 @@ UNPAID = re.compile(r"\bunpaid\b|\bno\s+stipend\b|\bwithout\s+stipend\b|\bstipen
 COURSE_COMPANY = re.compile(
     r"\b(trainings?|academy|academi|institute|edu(?:tech|cation|cations|care|verse|hub|nest)?|e-?learning|"
     r"learnings?|skills?|skilling|upskill\w*|courses?|tutorials?|coaching|classes|bootcamps?|certif\w*|"
-    r"careers?|placements?|internships?|interns|mentors?|mentorship|campus|talent\s*(?:hub|hunt|bridge)|"
+    r"careers?|placements?|internships?|interns|mentors?|mentorship|campus|talent\s*(?:hub|hunt|bridge|xplore|explore|corner|zone|sprint|edge|acquisition|search|scout|ship|pro|solutions?)|"
+    r"hr\s*(?:solutions?|consult\w*|services)|human\s+resources?|outsourcing\s+services|"
     r"job\s*(?:hub|point|guru|seekers?)|jobs|hiring\s*(?:hub|point)|recruit\w*|staffing|manpower|consultancy\s+services)\b", re.I)
 _REAL_LEARNING = re.compile(r"\b(machine|deep|reinforcement|federated)\s+learning\b", re.I)
 NGO = re.compile(r"\b(foundation|trust|ngo|charitable|welfare|society|sansthan|samiti|seva|mission)\b", re.I)

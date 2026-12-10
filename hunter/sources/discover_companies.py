@@ -131,6 +131,112 @@ def from_wikidata(con):
     return n
 
 
+# ---------------------------------------------------------------- South India
+SOUTH_CITIES = ("Chennai", "Bengaluru", "Bangalore", "Hyderabad", "Kochi", "Coimbatore", "Thiruvananthapuram", "Madurai",
+                "Tiruchirappalli", "Mysore", "Mangalore", "Visakhapatnam", "Vijayawada", "Kozhikode", "Puducherry", "Hosur",
+                "Salem", "Thrissur", "Tirunelveli", "Vellore", "Hubli", "Warangal", "Tiruppur", "Erode", "Guntur",
+                "Tirupati", "Manipal")
+# Wikidata types that are not employers of software people: universities, colleges, schools, hospitals, temples,
+# newspapers, TV channels, government bodies, sports clubs.
+_WD_NOT_EMPLOYER = ("Q3918 Q189004 Q3914 Q16917 Q2385804 Q327333 Q875538 Q1371037 Q902104 Q15343039 Q9826 Q23002054 "
+                    "Q163740 Q44613 Q1664720 Q7075 Q11032 Q1110794 Q476028 Q15265344")
+
+
+def _wd_south_query():
+    names = " ".join(f'"{c}"@en' for c in SOUTH_CITIES)
+    types = " ".join(f"wd:{q}" for q in _WD_NOT_EMPLOYER.split())
+    return f"""SELECT DISTINCT ?c ?cLabel ?web ?cityLabel WHERE {{
+  VALUES ?name {{ {names} }}
+  ?city rdfs:label ?name ; wdt:P17 wd:Q668 .
+  ?c wdt:P159 ?city ; wdt:P856 ?web .
+  FILTER NOT EXISTS {{ ?c wdt:P576 ?gone }}
+  FILTER NOT EXISTS {{ ?c wdt:P31 ?t . VALUES ?t {{ {types} }} }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
+}}"""
+
+
+def from_wikidata_south(con):
+    """Organisations headquartered in South Indian cities, with a website (~1,300)."""
+    r = requests.get("https://query.wikidata.org/sparql", params={"query": _wd_south_query()},
+                     headers={**API_UA, "Accept": "application/sparql-results+json"}, timeout=150)
+    r.raise_for_status()
+    n = 0
+    for b in r.json()["results"]["bindings"]:
+        g = lambda k: (b.get(k) or {}).get("value", "")
+        n += add_site(con, g("web"), g("cLabel"), "wikidata_south", g("cityLabel"), "India")
+    con.commit()
+    return n
+
+
+def from_infopark(con, deadline=None):
+    """Infopark Kochi company directory (robots.txt allows all): each page links the companies' websites."""
+    n = 0
+    for page in range(1, 60):
+        if deadline and time.time() > deadline:
+            return n
+        r = polite.get(f"https://infopark.in/companies?page={page}")
+        if r is None or r.status_code != 200:
+            break
+        links = [(strip_html(t), h) for h, t in re.findall(
+            r"<a\s[^>]*href=[\"'](https?://[^\"']+)[\"'][^>]*>([\s\S]{0,300}?)</a>", r.text, re.I)]
+        links = [(t, h) for t, h in links if not _not_company(h) and domain_of(h) != "infopark.in"]
+        if len(links) < 3:
+            break  # past the last page
+        for name, link in links:
+            n += add_site(con, link, name if 2 <= len(name) <= 80 else "", "infopark", "Kochi", "India")
+        con.commit()
+    meta_set(con, "infopark_complete", "1")
+    return n
+
+
+def from_technopark(con, deadline=None):
+    """Technopark Thiruvananthapuram (robots.txt allows all): the directory API lists ~500 companies; each
+    company's page has its website. Resumable: companies already read are remembered."""
+    done = set(json.loads(meta_get(con, "technopark_done", "[]") or "[]"))
+    n, page, last, complete = 0, 1, 1, True
+    while page <= last:
+        if deadline and time.time() > deadline:
+            complete = False
+            break
+        data = polite.get_json(f"https://technopark.in/api/paginated-companies?page={page}&search=&location="
+                               f"&building=&alphabet=")
+        if not isinstance(data, dict):
+            complete = False
+            break
+        last = int(data.get("last_page") or 1)
+        for c in data.get("data") or []:
+            cid = c.get("id")
+            if cid in done:
+                continue
+            if deadline and time.time() > deadline:
+                complete = False
+                break
+            d = polite.get(f"https://technopark.in/company-details/{cid}")
+            m = re.search(r'data-page="([^"]*)"', d.text) if d is not None and d.status_code == 200 else None
+            if m:
+                import html as _html
+                try:
+                    info = (json.loads(_html.unescape(m.group(1))).get("props") or {}).get("company") or {}
+                except ValueError:
+                    info = {}
+                if info.get("website"):
+                    n += add_site(con, info["website"], c.get("company") or "", "technopark", "Thiruvananthapuram", "India")
+            done.add(cid)
+        con.commit()
+        meta_set(con, "technopark_done", json.dumps(sorted(done)))
+        if not complete:
+            break
+        page += 1
+    if complete:
+        meta_set(con, "technopark_complete", "1")
+    return n
+
+
+def _not_company(link):
+    dom = domain_of(link)
+    return any(dom == d or dom.endswith("." + d) for d in _NOT_COMPANY_SITES)
+
+
 _NOT_COMPANY_SITES = (
     "github.com", "githubusercontent.com", "github.io", "wikipedia.org", "twitter.com", "x.com", "linkedin.com",
     "facebook.com", "instagram.com", "youtube.com", "youtu.be", "medium.com", "crunchbase.com", "tracxn.com",
@@ -315,8 +421,11 @@ def _cc_one(con, name, api, newest, max_pages, deadline):
     return n
 
 
-COLLECTORS = {"own_lists": from_own_lists, "yc": from_yc, "wikidata": from_wikidata, "github_lists": from_github_lists,
-              "commoncrawl": from_commoncrawl}
+COLLECTORS = {"own_lists": from_own_lists, "yc": from_yc, "wikidata": from_wikidata,
+              "wikidata_south": from_wikidata_south, "github_lists": from_github_lists, "infopark": from_infopark,
+              "technopark": from_technopark, "commoncrawl": from_commoncrawl}
+# Sources that take several runs: they get the run's deadline and count as done only when this meta flag is set.
+_RESUMABLE = {"commoncrawl": "cc_complete", "infopark": "infopark_complete", "technopark": "technopark_complete"}
 
 
 def refresh(con, force=False, minutes=None):
@@ -331,12 +440,14 @@ def refresh(con, force=False, minutes=None):
         if time.time() > deadline:
             break
         try:
-            added[name] = fn(con, deadline=deadline) if name == "commoncrawl" else fn(con)
-            done = name != "commoncrawl" or bool(meta_get(con, "cc_complete"))
-            if done:
+            flag = _RESUMABLE.get(name)
+            added[name] = fn(con, deadline=deadline) if flag else fn(con)
+            if not flag or meta_get(con, flag):
                 meta_set(con, f"discovered:{name}", time.time())
-                if name == "commoncrawl":
-                    meta_set(con, "cc_complete", "")  # next week: look again for newer snapshots
+                if flag:  # next week: start again (new snapshots, new companies)
+                    meta_set(con, flag, "")
+                    if name == "technopark":
+                        meta_set(con, "technopark_done", "[]")
         except Exception as e:
             log.warning("company source %s failed: %s", name, e)
     if any(added.values()):
@@ -389,10 +500,25 @@ def _clean(url):
     return u._replace(query=q, fragment="").geturl()
 
 
-def _board_or_hosted(con, row, text_or_url):
-    """A readable job board or a hosted careers page in this URL / page -> tracked; returns a result or None."""
-    a, s = ats.detect(text_or_url)
-    if a and a in ats.READERS:
+def _same_company(row, slug):
+    """Does a job-board slug look like this company? ('acme-labs' for acme.in / 'Acme Labs Pvt Ltd')."""
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", (x or "").lower())
+    s = norm(slug.split("/")[0].split(".")[0])
+    name = norm(re.sub(r"\b(pvt|private|ltd|limited|inc|llp|technologies|technology|solutions|labs|india|software|"
+                       r"systems|services)\b", "", (row["name"] or "").lower()))
+    stem = norm((row["domain"] or domain_of(row["website"] or "")).split(".")[0])
+    return any(c and len(c) >= 3 and len(s) >= 3 and (s in c or c in s) for c in (name, stem))
+
+
+def _board_or_hosted(con, row, text_or_url, strict=True):
+    """A readable job board or a hosted careers page in this URL / page -> tracked; returns a result or None.
+    A page often links other companies' boards (clients, partners, a blog post): on a page, only a board whose
+    name matches this company counts. A careers link that itself points at a board is trusted (rebrands)."""
+    is_url = text_or_url.startswith("http") and len(text_or_url) < 500 and "\n" not in text_or_url
+    boards = [(a, s) for a, s in ats.detect_all(text_or_url) if a in ats.READERS]
+    mine = [(a, s) for a, s in boards if _same_company(row, s)]
+    if mine or ((is_url or not strict) and boards):
+        a, s = (mine or boards)[0]
         return _link_board(con, row, a, s)
     hosted = ats.hosted_page(text_or_url)
     if hosted:
@@ -414,7 +540,7 @@ def find_careers(con, row):
             r = polite.get(url)
             if r is None or r.status_code != 200 or not _looks_like_careers(r.text):
                 continue
-            hit = _board_or_hosted(con, row, r.text)
+            hit = _board_or_hosted(con, row, r.text, strict=False)
             if hit:
                 return hit
             _set(con, key, status="tracked", careers=_clean(r.url), ats_name="page", result="careers page found", days=0)
@@ -442,7 +568,7 @@ def find_careers(con, row):
         r = polite.get(url)
         if r is None or r.status_code != 200 or not _looks_like_careers(r.text):
             continue
-        hit = _board_or_hosted(con, row, r.text)
+        hit = _board_or_hosted(con, row, r.text, strict=False)
         if hit:
             return hit
         _set(con, key, status="tracked", careers=_clean(r.url), ats_name="page", result="careers page found", days=0)

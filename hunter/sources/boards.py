@@ -1,4 +1,4 @@
-"""Public job-board APIs: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee. No scraping, no login."""
+"""Public job-board APIs: Greenhouse, Lever, Ashby, Workable, Recruitee. No scraping, no login."""
 import re
 from datetime import datetime, timezone
 
@@ -133,8 +133,10 @@ def recruitee(slug):
     return out
 
 
-FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workable": workable,
-            "smartrecruiters": smartrecruiters, "recruitee": recruitee}
+# SmartRecruiters is left out: its API's robots.txt allows only LinkedIn's crawler.
+# The hourly run reads these boards through the careers crawler (careers_crawl.py); this module is kept for
+# `python -m hunter find-boards` / `check-companies`.
+FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workable": workable, "recruitee": recruitee}
 
 
 # ---------------------------------------------------------------- find-boards

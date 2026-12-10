@@ -176,7 +176,7 @@ def extension_zip():
 
 def _site_urls(client):
     urls = ["/api/overview", "/api/jobs", "/api/applications", "/api/queue/approval", "/api/queue/needs_info",
-            "/api/queue/manual", "/api/answers", "/api/sources", "/api/stats", "/api/blocked?limit=60", "/api/profile",
+            "/api/queue/manual", "/api/answers", "/api/sources", "/api/companies", "/api/stats", "/api/blocked?limit=60", "/api/profile",
             "/api/documents", "/api/search/status", "/api/autofill"]
     out = {}
     for u in urls:

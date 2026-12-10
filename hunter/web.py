@@ -365,7 +365,13 @@ def jobs(min_score: int = 0, include_hidden: bool = False):
             r["score"] = quick_score(r)
         _facts(r)
         r.pop("description", None)
-    rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score]
+    from . import company_check  # only real employers: course sellers, certificate mills, agencies never show
+    con = connect()
+    try:
+        ok = company_check.shown(con)
+    finally:
+        con.close()
+    rows = [_job_out(r) for r in rows if (r["score"] or 0) >= min_score and company_check.key(r["company"]) in ok]
     rows.sort(key=lambda r: (r["est"], -(r["score"] or 0)))
     if not include_hidden:
         rows = [r for r in rows if r["user_status"] != "hidden"]
@@ -586,8 +592,10 @@ def blocked(limit: int = 300):
 
 
 SOURCE_LIST = [
-    ("Company career boards", "Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee boards of the startups in companies.yaml", "API"),
-    ("Startup careers pages", "Any site listed under career_pages in config.yaml (Google job markup)", "Web page"),
+    ("Company careers pages", "Thousands of Indian IT companies and startups (YC, Wikidata, GitHub startup lists, companies.yaml, "
+     "and job boards found on Keka, Darwinbox, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable...). Each "
+     "company's careers page or job board is re-checked on a rotating schedule; new openings in your roles go to Telegram",
+     "API / web page (robots.txt obeyed)"),
     ("LinkedIn, Indeed, Naukri, Glassdoor", "Public job listings (no login), a few rotating searches every hour", "JobSpy"),
     ("Hiring posts", "Telegram job channels + LinkedIn / X posts and startup pages found by web search; the AI pulls out HR email, stipend, duration", "Web + AI"),
     ("Unstop", "Internships and fresher jobs (public API)", "API"),
@@ -604,6 +612,36 @@ SOURCE_LIST = [
 @app.get("/api/sources")
 def sources():
     return [{"name": n, "what": w, "how": h} for n, w, h in SOURCE_LIST]
+
+
+@app.get("/api/companies")
+def companies(limit: int = 200):
+    """Watched companies: totals, plus the ones with openings in your roles (most recent first)."""
+    from .sources import careers_crawl
+    con = connect()
+    try:
+        out = careers_crawl.summary(con)
+        out["last_run"] = meta_get(con, "careers_last", "")
+        out["last_run_at"] = meta_get(con, "careers_last_at", "")
+        south = careers_crawl._south_sql()
+        region = f"CASE WHEN {south} THEN 'south' WHEN country='India' OR india=1 THEN 'india' ELSE 'other' END"
+        q = lambda sql: con.execute(sql).fetchone()[0]
+        out["south_companies"] = q(f"SELECT COUNT(*) FROM companies WHERE status IN ('tracked','new') AND {south}")
+        out["checked_today"] = q("SELECT COUNT(*) FROM companies WHERE last_checked >= datetime('now', '-1 day')")
+        # companies behind the openings on the page, plus every company with openings in your roles
+        names = [r[0].lower() for r in con.execute(
+            "SELECT DISTINCT company FROM jobs WHERE source LIKE 'careers:%' AND status IN "
+            "('new','scored','queued','ready','manual','approval','needs_info')") if r[0]]
+        rows = con.execute(
+            f"""SELECT name, domain, website, ats, careers_url, city, country, last_checked, relevant, openings,
+                       {region} AS region FROM companies
+                WHERE status='tracked' AND (relevant>0 OR lower(name) IN ({','.join('?' * len(names)) or "''"}))
+                ORDER BY {south} DESC, relevant DESC, last_checked DESC LIMIT ?""", (*names, max(limit, len(names) + 200)))
+        out["companies_list"] = [dict(r) for r in rows]
+        out["with_openings"] = [c for c in out["companies_list"] if c["relevant"]][:limit]
+        return out
+    finally:
+        con.close()
 
 
 # ---------------------------------------------------------------- documents (private library)

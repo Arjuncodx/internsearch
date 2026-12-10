@@ -178,6 +178,7 @@ company_preference:              # startups + AI companies first, big IT service
 
 freshness:
   max_age_days: 21                # older postings are hidden
+  careers_max_age_days: 120       # openings still listed on a company's own careers page / job board
   boost_days: 3                   # +5 score if posted within this many days
   unknown_date: keep
 
@@ -314,3 +315,78 @@ posts:
 # Startup careers pages (any site). Job postings marked up for Google (schema.org JobPosting) are read
 # from these pages. Add a startup:  - https://example.com/careers
 career_pages: []
+
+# Careers-page crawler (hunter/sources/careers_crawl.py): watches the careers page / job board of thousands of
+# companies. Companies come from companies.yaml, YC (India), Wikidata (Indian IT companies), GitHub startup lists
+# and job boards found in the Common Crawl index (see docs/SOURCES.md). robots.txt is always obeyed; no login.
+careers_crawl:
+  max_companies_per_run: 1500     # companies checked per hourly run (the rest wait their turn)
+  minutes_per_run: 10             # stop starting new checks after this
+  workers: 24                     # sites read in parallel (each site still gets one request at a time)
+  seconds_between_requests_per_site: 2.0
+  seconds_between_requests_per_api: 0.5   # job-board APIs (Lever, Greenhouse, Keka...) that serve many companies
+  max_new_sites_per_run: 600      # websites whose careers page is looked for per run (South India first)
+  max_pages_per_new_site: 8       # pages tried when looking for a careers page
+  details_per_page: 10            # new openings in your roles opened per company for description/location/date
+  hours_if_relevant: 8            # re-check soon when a company has openings in your roles
+  hours_if_india: 24
+  hours_if_foreign_only: 144
+  hours_if_empty: 72
+  max_fails: 6                    # unreadable this many times in a row -> stop checking
+  discovery_every_days: 7         # re-read the company lists weekly
+  discovery_minutes: 6
+  commoncrawl_collections: 12     # Common Crawl snapshots read, newest first (each found different companies;
+                                  # read a little each run, remembered, so later runs carry on)
+  commoncrawl_pages_per_target: 10
+  extra_sites: []                 # any company website: - https://example.com
+  github_lists:                   # raw URLs of public startup lists (markdown or JSON)
+    - https://raw.githubusercontent.com/hemanth/bangalore-startups/master/startups.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/accel.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/peakxv.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/lightspeed.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/nexus.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/bessemer.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/gc.json
+    - https://raw.githubusercontent.com/pHequals7/isjb/main/data/blume.json
+    - https://raw.githubusercontent.com/amit0rana/Indian-Startups/master/Indian-Web-and-Mobile-Commerce.md
+    - https://raw.githubusercontent.com/rideIT/IndianStartUpsHiring/master/README.md
+    - https://raw.githubusercontent.com/harshamv/Bangalore-startups-companies-list/master/README.md
+    - https://raw.githubusercontent.com/AshutoshMore142k4/pune_hiring_startups/main/seed/companies.csv
+    # Fliar BI India startup funding sample (CC BY-NC 4.0, attribution "Fliar BI"): ~2,160 funded Indian startups
+    - https://raw.githubusercontent.com/Busineessfree/india-startup-funding/main/india_startup_funding_sample.csv
+    # South India (company name, website, careers link; facts only, no descriptions copied)
+    - {url: "https://raw.githubusercontent.com/shivtchandra/hydstartuplist/HEAD/data/startups.json", city: Hyderabad}
+    - {url: "https://raw.githubusercontent.com/shivtchandra/hydstartuplist/HEAD/data/ats-boards.json", city: Hyderabad}
+    - {url: "https://raw.githubusercontent.com/Amarendar112/hyderabad-startups-map/HEAD/public/hyderabad_startups_list.csv", city: Hyderabad}
+    # hemant2ai/India-Startups-Hiring (MIT): YC India, Rainmatter, Peak XV Surge, Shark Tank startups with careers links
+    - https://raw.githubusercontent.com/hemant2ai/India-Startups-Hiring/HEAD/India_Startups_Directory.csv
+
+source_minutes:                   # sources run side by side; one that takes longer is skipped for that run
+  default: 12
+  careers: 20                     # company-list refresh (<= 6 min) + careers crawl (<= 10 min)
+
+# Course sellers, training institutes and certificate mills that post "internships" (usually to sell a course or
+# charge for the certificate later). Company names below are always dropped; names with words like Training,
+# Academy, Institute, EduTech, Skills, Careers, Placement are dropped by the rule filter too, and the AI check
+# rejects any listing that is really a course (filtering.course_check, scoring "training_company").
+paid_course_filter:
+  companies: [mhtechin, training basket, codeatrix, codsoft, oasis infobyte, prodigy infotech, codealpha, cognifyz,
+              technohacks, internpe, codtech, codtech it solutions, bharat intern, unified mentor, main flow services,
+              elitetech, elite tech intern, suvidha foundation, ybi foundation, edunet, eduskills, verzeo, corizo,
+              skillvertex, pantech, pantech prolabs, internshala trainings, intern career, interncareer, learnflu,
+              letsgrowmore, the sparks foundation, sparks foundation, techplement, cipherbyte, infobyte, zidio,
+              zidio development, novanectar, hex softwares, inlighn tech, slash mark, ai variant, devtown,
+              coding blocks, coding ninjas, great learning, upgrad, simplilearn, intellipaat, edureka, scaler,
+              almabetter, newton school, masai, geekster, pw skills, physics wallah, skill lync, skill-lync,
+              internship studio, techversant infotech, takeoff edu, takeoff projects, 1stop, 1stop.ai, ineuron,
+              learnbay, imarticus, nxtwave, ccbp, guvi, besant technologies, qspiders, jspiders, pyspiders,
+              naresh it, durgasoft, sevya, iiht, jetking, aptech, niit, uncodemy, ducat, techno edge,
+              grras, grras solutions, cetpa, cetpa infotech, softcrayons, appwars, pantech elearning, kodnest,
+              kodilla, i-medita, sinergia, fireblaze, datamites, 360digitmg, excelr, boston institute of analytics,
+              ivy professional school, analytixlabs, learnvern, tutedude, internsathi, hackveda, techienest,
+              verzeo, edubridge, aiml genie]
+
+notify:
+  telegram_new_matches: true      # every new match (score >= min_score) goes to the Telegram group once
+  min_score: 60
+  max_per_message: 15

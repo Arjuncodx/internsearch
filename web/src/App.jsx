@@ -7,6 +7,7 @@ import {
 import { DOC_TAGS, IMPORTANT, LS, SECTIONS, askExt, b64Url, extVersion, files, marks, postExt, profileSync, shared, toB64 } from "./store.js";
 import Find from "./Find.jsx";
 import { Facts, HowLine, JobRow, KIND, Logo, MainButton, Match, daysOld, isRemote, placeOf, stage } from "./jobui.jsx";
+import CareersBoard, { fromCareers } from "./CareersBoard.jsx";
 
 // ================================================================ data
 // STATIC = the website built by GitHub (and shown by start.bat on localhost). All data comes from data.enc, unlocked
@@ -188,6 +189,7 @@ function useActions(toast, reload, P) {
       if (!STATIC) return api.post(`/api/jobs/${r.id}/status`, { user_status: "applied" }).then(() => { toast("Marked as applied."); reload(); });
       marks.set(r.id, "applied", r.code, {}, r); toast("Marked as applied."); reload();
     },
+    notYet: (r) => { marks.unopen(r.id); toast("Moved back to the list."); reload(); },
     compose: (r) => {  // an HR email with no email written yet: open Gmail with one ready (attach the resume there)
       marks.opened(r.id);
       const name = P.profile.full_name || "";
@@ -926,6 +928,7 @@ export default function App() {
     ["home", "Home"],
     ["find", "Find jobs", openJobs.length],
     ["todo", "To do", todoN],
+    ["careers", "Careers pages", (jobs || []).filter((r) => fromCareers(r) && stage(r, opened[r.id]) !== "applied").length],
     ["applied", "Applied", (jobs || []).filter((r) => stage(r) === "applied").length],
     ["profile", "Profile"],
     ["autofill", "Autofill", P.ext ? null : "!"],
@@ -955,6 +958,7 @@ export default function App() {
         </header>
         <StatusLine ov={ov} running={running} />
         <main className="min-h-[70vh] px-4 py-6 md:px-6">
+          {page === "careers" && <CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />}
           <div className="mx-auto max-w-5xl md:px-2">
             {page === "home" && <Home jobs={jobs} ov={ov} stats={stats} P={P} act={act} go={go} opened={opened} pending={pending} />}
             {["find", "internships", "jobs", "browse"].includes(page) && <Find jobs={jobs} act={act} opened={opened} initialKind={page === "jobs" ? "fresher" : page === "internships" ? "internship" : null} />}

@@ -22,12 +22,15 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) InternSearch/1.0 
 TIMEOUT = 30
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=20000)  # the careers crawler checks thousands of sites
 def _robots(origin):
     rp = robotparser.RobotFileParser()
     try:
-        r = requests.get(origin + "/robots.txt", headers=UA, timeout=15)
-        rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+        r = requests.get(origin + "/robots.txt", headers=UA, timeout=10)
+        if r.status_code >= 500:  # RFC 9309: robots.txt unreachable (server error) -> assume everything disallowed
+            rp.disallow_all = True
+        else:  # 200: its rules; 4xx (none / not public): RFC 9309 says crawling is allowed
+            rp.parse(r.text.splitlines() if r.status_code == 200 else [])
     except requests.RequestException:
         rp.parse([])
     return rp
@@ -148,7 +151,7 @@ def internshala():
             about = _txt(r'<div class="about_job">[\s\S]*?<div class="text">([\s\S]*?)</div>', block)
             skills = ", ".join(re.sub(r"<[^>]+>", "", s).strip() for s in re.findall(r"<div class='job_skill'>([\s\S]*?)</div>", block))
             posted = _txt(r'status-(?:success|info|inactive)[^>]*>[\s\S]*?<span>([\s\S]*?)</span>', block)
-            if "/internship/" in link and not re.search(r"intern", title, re.I):
+            if "/internship/" in link and not re.search(r"\bintern", title, re.I):
                 title = f"{title} Intern"  # Internshala lists internships by field only ("Machine Learning")
             if "work from home" in loc.lower():
                 loc = "Remote (Work from home)"

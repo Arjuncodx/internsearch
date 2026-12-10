@@ -30,6 +30,21 @@ CREATE TABLE IF NOT EXISTS events (            -- activity log shown day by day 
 );
 CREATE INDEX IF NOT EXISTS events_day ON events(day);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS companies (         -- every company whose careers page the crawler watches
+  key TEXT PRIMARY KEY,                        -- 'keka:acme' for a job-board slug, 'site:acme.com' for a website
+  name TEXT, domain TEXT, website TEXT,
+  origin TEXT,                                 -- where we learned about it: yc, wikidata, commoncrawl:keka, companies.yaml...
+  city TEXT, country TEXT,
+  careers_url TEXT DEFAULT '', ats TEXT DEFAULT '', ats_slug TEXT DEFAULT '',
+  status TEXT DEFAULT 'new',                   -- new|tracked|no_careers|blocked|dead
+  added_at TEXT, last_checked TEXT DEFAULT '', next_check TEXT DEFAULT '',
+  last_result TEXT DEFAULT '',                 -- e.g. '12 openings, 2 in your roles' or 'HTTP error'
+  openings INTEGER DEFAULT 0, relevant INTEGER DEFAULT 0, relevant_ever INTEGER DEFAULT 0,
+  india INTEGER DEFAULT 0,                     -- 1 once any opening was in India / remote
+  fails INTEGER DEFAULT 0, etag TEXT DEFAULT '', last_modified TEXT DEFAULT '', page_hash TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS companies_due ON companies(status, next_check);
+CREATE INDEX IF NOT EXISTS companies_domain ON companies(domain);
 """
 
 
@@ -44,7 +59,7 @@ def connect():
     if "scored_at" not in cols:
         con.execute("ALTER TABLE jobs ADD COLUMN scored_at TEXT DEFAULT ''")
     for col in ("kind", "competition", "comp_why", "company_type", "work_mode", "summary", "user_status", "user_note",
-                "packed_at", "needs_info", "sent_at", "vault_dir", "draft_id", "drafted_at", "duration"):
+                "packed_at", "needs_info", "sent_at", "vault_dir", "draft_id", "drafted_at", "notified_at", "duration"):
         if col not in cols:  # user_status = saved|applied|interview|offer|rejected|hidden
             con.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT DEFAULT ''")
     if "applicants" not in cols:

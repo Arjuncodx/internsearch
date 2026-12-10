@@ -80,8 +80,9 @@ export default function Find({ jobs, act, opened, initialKind }) {
       pay: (a, b) => (b.stipend_month ?? -1) - (a.stipend_month ?? -1),
       short: (a, b) => (a.months ?? 99) - (b.months ?? 99),
     }[f.sort];
-    return l.sort(by);
-  }, [all, f]); // eslint-disable-line react-hooks/exhaustive-deps
+    // jobs you opened with Apply go to the end until they're applied (or you press "Not yet")
+    return l.sort((a, b) => (!!opened[a.id]) - (!!opened[b.id]) || by(a, b));
+  }, [all, f, opened]); // eslint-disable-line react-hooks/exhaustive-deps
   const kindCount = (k) => all.filter((r) => pass(r, true) && (k === "all" || (k === "internship" ? r.kind === "internship" : r.kind !== "internship"))).length;
   const changed = Object.entries(DEFAULTS).filter(([k, v]) => k !== "kind" && k !== "sort" && f[k] !== v).length;
 

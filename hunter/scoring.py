@@ -3,7 +3,7 @@ import re
 from .common import CONFIG, MASTER
 from .llm import ask_json
 
-SCORING_VERSION = 4  # bump when scoring rules change: older scores are redone by pipeline.score()
+SCORING_VERSION = 6  # bump when scoring rules change: older scores are redone by pipeline.score()
 COMPANY_TYPES = ("ai_company", "startup", "product_midsize", "big_it_services", "big_tech", "conglomerate", "other")
 
 
@@ -34,6 +34,8 @@ def profile_text():
 FIELDS = """{{"score": 0-100 (how well the candidate fits AND has a real chance; internships/fresher roles that match skills = high; roles needing 3+ years or a skill the candidate clearly lacks = low),
  "reason": "one short line",
  "level_ok": true if open to students/freshers/0-2 years,
+ "min_years": the minimum years of WORK experience the posting requires as a number (0 if it is an internship, says fresher/new grad/0 years, or states none),
+ "fresher_ok": true only if a fresh graduate with no full-time work experience could realistically be hired (internship, trainee, fresher, new grad, entry level, 0-1 years, or a junior role that asks for no experience); false for roles that ask for professional experience or are clearly above entry level (SDE 2, owns systems end to end, leads others),
  "pay": "stipend or salary ONLY if the description states it (e.g. 'Rs 20,000/month' or '6-8 LPA'), else 'not listed'",
  "rounds": "interview rounds/process ONLY if stated, else 'not listed'",
  "contact_email": "an email address for applications ONLY if written in the description, else ''",
@@ -46,6 +48,7 @@ FIELDS = """{{"score": 0-100 (how well the candidate fits AND has a real chance;
  "company_type": one of "ai_company" | "startup" | "product_midsize" | "big_it_services" | "big_tech" | "conglomerate" | "other" (ai_company = AI/ML/data is the core product; startup = roughly under 500 people / funded young company),
  "not_a_job": true for courses, trainings, bootcamps, paid programs, or any listing that charges the candidate,
  "fee_required": true if the candidate must pay ANY money (registration/training/kit/certificate/deposit) at any stage,
+ "training_company": true if the employer is a training institute, ed-tech/course seller, coaching centre, placement agency or "virtual internship"/certificate provider (CodSoft, Oasis Infobyte, Corizo style), OR the listing is really a learning program (curriculum, cohort, mentorship-as-the-product, certificate as the main reward, open to "freshers and experienced", generic AI-written posting from a company with no real product) rather than paid work on the company's own product, even if no fee is written,
  "cgpa_cutoff": the minimum CGPA out of 10 stated in the posting as a number, else null (convert a % cutoff by dividing by 10),
  "applicants": number of applicants if the text states it, else null,
  "work_mode": "remote" | "hybrid" | "onsite",
@@ -127,6 +130,19 @@ def _post(job, res):
     reject = ""
     if res.get("not_a_job"):
         cap, reason, reject = 0, "course/paid program, not a job", "course/paid program (AI check)"
+    try:
+        min_years = float(res.get("min_years") or 0)
+    except (TypeError, ValueError):
+        min_years = 0
+    from .filtering import job_kind
+    intern = (job.get("kind") or job_kind(job.get("title"), job.get("description"))) == "internship"
+    if not intern and (res.get("fresher_ok") is False or min_years >= 1):
+        cap, reject = 0, reject or (f"needs {min_years:g}+ years of experience (AI check)" if min_years >= 1
+                                    else "not open to freshers (AI check)")
+    elif intern and min_years >= 2:
+        cap, reject = 0, reject or f"internship asks for {min_years:g}+ years (AI check)"
+    if res.get("training_company"):
+        cap, reject = 0, reject or "course/training company or certificate internship (AI check)"
     if res.get("fee_required"):
         cap, reject = 0, "asks candidate to pay (AI check)"
     if res.get("suspicious"):

@@ -9,8 +9,16 @@ web app at http://127.0.0.1:8000.
 ## The hourly cycle
 1. **Find**: checks every source below.
 2. **Filter** (rules first, then an AI check): drops listings that ask you to pay, courses dressed up as internships,
-   scam signs, CGPA cut-offs above yours, 3+ years experience, senior titles and postings older than 21 days.
+   scam signs, CGPA cut-offs above yours, senior titles and postings older than 21 days.
+   **Fresher-only**: a job asking for 1+ years of experience is dropped ("0-2 years", "freshers welcome" and
+   "2026 batch" are kept; internships may ask for 1 year, not 2+), as are titles above entry level (SDE 2, SDET 3,
+   Engineer II, L3). The AI check also rejects any full-time role a fresh graduate couldn't realistically get.
    A company caught charging fees is blocked completely.
+   **Course sellers** are dropped even when no fee is written: training institutes, ed-techs, placement agencies and
+   "virtual internship" certificate providers (a blocklist in `config.yaml` `paid_course_filter`, plus company names
+   with words like Training, Academy or Institute), NGO "foundations" offering unpaid certificate internships, and
+   postings that read like a course (curriculum, batches, seats). The AI check also rejects any listing it judges to be
+   a course or certificate program.
    **Location**: on-site/hybrid only in South India (Tamil Nadu, Karnataka, Kerala, Telangana, Andhra Pradesh, Puducherry);
    remote from anywhere, except remote jobs limited to residents of another country.
 3. **De-duplicate**: the same job on several sites is handled once (company + role, ignoring "Pvt Ltd", "(Remote)" etc.).
@@ -31,10 +39,9 @@ web app at http://127.0.0.1:8000.
 ## Sources
 | Source | What | How |
 |---|---|---|
+| Company careers pages | the careers page or job board of thousands of Indian IT companies and startups, re-checked on a rotating schedule (see [docs/SOURCES.md](docs/SOURCES.md)). Companies come from `companies.yaml`, YC, Wikidata (all India plus South Indian cities), the Infopark, Technopark and UL Cyberpark directories, Hyderabad startup maps, public GitHub startup lists and job boards found in the Common Crawl index. Boards read: Keka, Zoho Recruit, Freshteam, Lever, Greenhouse, Ashby, Workable, Recruitee, Breezy, Teamtailor, Personio, BambooHR, Rippling, plus any careers page with job links or Google job markup | public job-board APIs / pages, robots.txt obeyed |
 | LinkedIn, Indeed, Naukri, Glassdoor | public job listings, no login (JobSpy). 8 rotating searches per run (role x city x site) | `sources/portals.py` |
 | "We are hiring" posts | Telegram job channels (`t.me/s/...`) and LinkedIn posts / X posts / startup pages found by web search. The AI reads each post and pulls out company, role, stipend, duration, **HR email** and apply link; ads, courses and pay-to-join posts are dropped | `sources/posts.py`, needs `TAVILY_API_KEY` (free, no card) for the web search part |
-| Company career boards | Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee boards of the startups in `companies.yaml` | public APIs |
-| Startup careers pages | any page listed under `career_pages` in `config.yaml` | Google job markup on the page |
 | Unstop | internships + fresher jobs | public API |
 | Internshala | internship and fresher-job category pages | listing pages (robots.txt allows them) |
 | Y Combinator | jobs at YC startups | public page |
@@ -43,6 +50,8 @@ web app at http://127.0.0.1:8000.
 | Adzuna India | Indian aggregator | API, free key |
 | Job-alert emails | LinkedIn, Naukri, Internshala, Wellfound, Unstop, Cutshort, Instahyre, Indeed, Hirist, Foundit… alerts in your Gmail | Gmail (IMAP) |
 | Remote boards | Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads | APIs / RSS |
+
+Every new match (score 60+) is posted to the Telegram group as soon as it is scored, once; careers-page openings are listed first.
 
 LinkedIn / Indeed / Naukri / Glassdoor are read **without logging in** (only public job pages), gently: a few searches per run.
 Their terms discourage automated reading, so no account is ever used and nothing can get banned. From GitHub's servers LinkedIn
@@ -133,6 +142,9 @@ python -m hunter run        # one cycle now (add --report-now to send the daily 
 python -m hunter loop       # hourly cycle without the web app
 python -m hunter discover   # find + filter only (no AI, no sending)
 python -m hunter find-boards  # detect career boards for the startups in startups.txt
+python -m hunter find-companies  # refresh the watched-company list now (takes up to 30 min)
+python -m hunter crawl-careers   # check the careers pages that are due now (no AI)
+python tests/test_careers.py     # offline tests for the careers crawler
 python tests/fake_run.py    # offline test (fake AI, nothing sent, temp folder)
 python tests/demo_server.py # web app with demo data at http://127.0.0.1:8765
 python tests/real_server.py # web app over a copy of your data (HUNTER_HOME) at http://127.0.0.1:8000, no hourly runs

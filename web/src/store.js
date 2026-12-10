@@ -79,6 +79,11 @@ export const marks = {
     m[id] = Date.now();
     LS.set("is_opened", m);
   },
+  unopen: (id) => {
+    const m = LS.get("is_opened", {});
+    delete m[id];
+    LS.set("is_opened", m);
+  },
   openedAll: () => LS.get("is_opened", {}),
 };
 

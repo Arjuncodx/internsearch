@@ -100,6 +100,7 @@ export function MainButton({ r, st, act, small }) {
     <span className="inline-flex flex-wrap items-center gap-2">
       <span className="chip bg-amber-50 py-1 text-amber-800"><CalendarClock className="h-3.5 w-3.5" /> Started, not submitted yet</span>
       <button className={`btn-ghost ${cls}`} onClick={stop(() => act.apply(r))}><Zap className="h-4 w-4" /> Continue</button>
+      {act.notYet && <button className="btn-link" onClick={stop(() => act.notYet(r))}>Not yet, keep it on top</button>}
     </span>
   );
   if (r.how === "email") return <button className={`btn-primary ${cls}`} onClick={stop(() => act.compose(r))}><Mail className="h-4 w-4" /> Email HR</button>;

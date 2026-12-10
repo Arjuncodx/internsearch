@@ -1,4 +1,5 @@
-# Company job boards Hunter checks directly (public APIs, allowed).
+# Company job boards Hunter checks directly (public APIs, allowed). The careers crawler also watches thousands
+# more companies it finds by itself (docs/SOURCES.md); this file is your own must-watch list.
 # Slugs that don't exist are skipped and listed by:  python -m hunter check-companies
 # Add more any time. Format: <board>: [slug, slug]
 #   greenhouse -> boards.greenhouse.io/<slug>
@@ -51,29 +52,30 @@ ashby:
   - rivia
   - clueso
 
-smartrecruiters:
-  - freshworks
-  - entropik
-  - vernacularai
-  - koreai
-  - whatfix
-  - shipsy
-  - loginext
-  - lendingkart
-  - loophealth
-  - unacademy
-  - newtonschool
-  - swiggy
-  - rebelfoods
-  - instahyre
-  - ixigo
-  - cars24
-  - nobroker
-  - gramophone
-  - kovaico
-  - skill-lync
-  - lokal
-  - unschool
+# Company websites: the careers crawler finds each one's careers page / job board by itself (Keka, Zoho, Lever...).
+# (These were SmartRecruiters slugs; that API's robots.txt allows only LinkedIn, so they are watched via their sites.)
+websites:
+  - freshworks.com
+  - entropik.io
+  - vernacular.ai
+  - kore.ai
+  - whatfix.com
+  - shipsy.io
+  - loginextsolutions.com
+  - lendingkart.com
+  - loophealth.com
+  - unacademy.com
+  - newtonschool.co
+  - swiggy.com
+  - rebelfoods.com
+  - ixigo.com
+  - cars24.com
+  - nobroker.in
+  - gramophone.co.in
+  - kovai.co
+  - skill-lync.com
+  - getlokalapp.com
+  - unschool.in
 
 recruitee:
   - zeotap

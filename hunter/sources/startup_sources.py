@@ -98,6 +98,7 @@ def from_ksum(con, deadline=None):
                 n += _add(con, site.group(1).strip(), name.group(1).strip(), "ksum", district,
                           sector=_field(t, "Sector"), tech=_field(t, "Technology"), founded=_field(t, "Founded"),
                           district=district, state="Kerala", directory_url=u)
+        con.commit()  # never hold the database while the next page downloads
         if seen % 50 == 0:
             meta_set(con, "ksum_done", json.dumps(sorted(done)))
             con.commit()
@@ -289,6 +290,7 @@ def from_beststartup(con, deadline=None):
             state = where.split(",")[1].strip() if where.count(",") >= 2 else ""
             n += _add(con, site.group(1).strip(), name.group(1).strip(), "beststartup", city,
                       sector=sector, tech=(inds.group(1).strip() if inds else ""), state=state, directory_url=u)
+        con.commit()  # never hold the database while the next page downloads
         if pages % 10 == 0:
             meta_set(con, "beststartup_done", json.dumps(sorted(done)))
             con.commit()

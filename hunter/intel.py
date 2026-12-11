@@ -48,11 +48,13 @@ def scores(con, rows, profile=None, ver=None):
         for c in con.execute(f"SELECT id, version, data FROM match_cache WHERE id IN ({','.join('?' * len(part))})", part):
             if c["version"] == ver:
                 cached[c["id"]] = json.loads(c["data"])
-    for r in rows:
-        if r["id"] not in cached:
-            m = matching.match(r, profile)
-            cached[r["id"]] = m
-            con.execute("INSERT OR REPLACE INTO match_cache VALUES (?,?,?,?)", (r["id"], ver, m["score"], json.dumps(m)))
+    todo = [r for r in rows if r["id"] not in cached]
+    for n, r in enumerate(todo, 1):
+        m = matching.match(r, profile)
+        cached[r["id"]] = m
+        con.execute("INSERT OR REPLACE INTO match_cache VALUES (?,?,?,?)", (r["id"], ver, m["score"], json.dumps(m)))
+        if n % 200 == 0:
+            con.commit()  # never hold the database for long: the crawler and startup reader write to it too
     con.commit()
     return cached
 
@@ -125,7 +127,15 @@ def directory(con):
     setup(con)
     prof, ver = candidate.load(), candidate.version()
     verdicts = _verdicts(con)
-    ops = _all_openings(con)
+    rows = con.execute("""SELECT key, name, domain, website, origin, city, country, careers_url, ats, status, last_checked,
+                                 next_check, last_result, openings, relevant, india, fails FROM companies
+                          WHERE status='tracked' AND (openings > 0 OR key IN (SELECT DISTINCT company_key FROM openings
+                                                                             WHERE closed_at=''))""").fetchall()
+    names = {r["key"]: r["name"] for r in rows}
+    indian_co = {r["key"]: (r["country"] or "").lower() == "india" for r in rows}
+    # India only, decided before scoring: roles abroad are never shown, so they are never scored either
+    ops = [o for o in _all_openings(con) if o["company_key"] in indian_co
+           and in_india(o.get("location"), strict=not indian_co[o["company_key"]])]
     for o in ops:
         o["kind"] = o.get("kind") or ""
     sc = scores(con, ops, prof, ver)
@@ -134,11 +144,6 @@ def directory(con):
     for o in ops:
         by_co.setdefault(o["company_key"], []).append(o)
     companies, out_ops = [], []
-    rows = con.execute("""SELECT key, name, domain, website, origin, city, country, careers_url, ats, status, last_checked,
-                                 next_check, last_result, openings, relevant, india, fails FROM companies
-                          WHERE status='tracked' AND (openings > 0 OR key IN (SELECT DISTINCT company_key FROM openings
-                                                                             WHERE closed_at=''))""").fetchall()
-    names = {r["key"]: r["name"] for r in rows}
     for r in rows:
         v = verdicts.get(company_check.key(r["name"] or ""))
         if v and v["verdict"] in BAD:
@@ -147,7 +152,7 @@ def directory(con):
             continue
         indian = (r["country"] or "").lower() == "india"
         # India only: roles abroad are dropped; a company of unknown country needs a role that says India
-        mine = [o for o in by_co.get(r["key"], []) if in_india(o.get("location"), strict=not indian)]
+        mine = by_co.get(r["key"], [])
         if not mine and not indian:
             continue
         if not mine and not (r["openings"] or 0):

@@ -75,7 +75,7 @@ def _oai_setup():
     if not names:
         raise RuntimeError("no usable chat model for this key")
     _oai.update(base=base, key=key, models=names)
-    log.info("AI provider: %s, models: %s", provider(), ", ".join(names[:3]))
+    log.info("AI provider: %s, models: %s", "groq" if "groq" in base else "xai", ", ".join(names[:3]))
     return _oai
 
 

@@ -59,6 +59,10 @@ def _master_blob():
     return " ".join(str(x) for x in parts)
 
 
+COMPOUND_WORDS = {"based", "driven", "first", "powered", "enabled", "native", "ready", "centric", "focused", "heavy",
+                  "aware", "backed", "assisted", "led", "style", "like", "level", "grade", "scale", "end", "to"}
+
+
 def _invented(text, jd):
     """Numbers, tools or 'X years' claims that are in neither the profile nor the job description."""
     blob = _master_blob()
@@ -79,6 +83,12 @@ def _invented(text, jd):
             continue  # only tech-looking tokens (PyTorch, YOLOv8, AWS...)
         t = tok.lower()
         if t in ALLOW or t in low_blob or t in jd_l:
+            continue
+        # 'RAG-based', 'React/FastAPI', 'AI-first': fine when each tool in it is in the profile or the job
+        parts = [p for p in re.split(r"[-/]", t) if p and p not in COMPOUND_WORDS]
+        if parts and len(parts) < len(re.split(r"[-/]", t)) + 1 and all(
+                p in ALLOW or re.search(r"(?<![a-z])" + re.escape(p) + r"(?![a-z])", low_blob) or p in jd_l for p in parts) \
+                and re.search(r"[-/]", t):
             continue
         probs.append(f"term '{tok}' not in profile")
     return probs

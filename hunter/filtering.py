@@ -16,12 +16,21 @@ def listing_page(company, title):
     return bool(COUNT_LISTING.search(t) or MONTH_YEAR.search(t))
 
 
+def _term_in(term, t):
+    """A short plain word ('gis', 'iot', 'ocr', 'sde', 'vp') must be a whole word: 'gis' is not in 'registered' or
+    'logistics'. Longer or spaced terms ('data scien', ' ai ') keep matching as written."""
+    core = term.strip()
+    if core.isalpha() and len(core) <= 4:
+        return re.search(r"(?<![a-z])" + re.escape(core) + r"(?![a-z])", t) is not None
+    return term in t
+
+
 def title_ok(title):
     t = f" {title.lower()} "
     roles = CONFIG["roles"]
-    if any(x in t for x in roles["exclude"]):
+    if any(_term_in(x, t) for x in roles["exclude"]):
         return False, "senior/excluded title"
-    if not any(x in t for x in roles["include"]):
+    if not any(_term_in(x, t) for x in roles["include"]):
         return False, "role not in target list"
     return True, ""
 
@@ -194,7 +203,8 @@ def course_check(job):
     if COURSE_COMPANY.search(_REAL_LEARNING.sub(" ", company)):
         return False, "course/training/placement company"
     pay = f"{job.get('pay') or ''} {desc[-400:]}".lower()
-    if NGO.search(company) and (UNPAID.search(pay) or "unpaid" in pay or "not listed" in pay or "stipend" not in pay):
+    # only internships (a "Trust" or "Society" company hiring a salaried Software Engineer is a real job)
+    if NGO.search(company) and re.search(r"intern|trainee|volunteer|fellow", title, re.I) and (UNPAID.search(pay) or "unpaid" in pay or "not listed" in pay or "stipend" not in pay):
         return False, "NGO certificate internship (unpaid)"
     m = COURSE_STRONG.search(desc)
     if m:

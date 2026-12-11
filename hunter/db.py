@@ -50,7 +50,8 @@ CREATE INDEX IF NOT EXISTS companies_domain ON companies(domain);
 
 def connect():
     DATA.mkdir(exist_ok=True)
-    con = sqlite3.connect(DATA / "hunter.db", timeout=30)
+    con = sqlite3.connect(DATA / "hunter.db", timeout=120)  # several jobs (web, crawler, startup reader) share it
+    con.execute("PRAGMA journal_mode=WAL")  # readers never wait for a writer
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     cols = {r["name"] for r in con.execute("PRAGMA table_info(jobs)")}

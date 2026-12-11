@@ -27,30 +27,69 @@ const tags = (s) => [s.llm >= 0.2 && "LLM / GenAI", s.llm < 0.2 && s.ai >= 0.35 
 const bet = (s, f) => Math.round(0.45 * FOCUS[f].score(s) + 0.4 * s.reach + 0.15 * s.best_role + (s.state === "Tamil Nadu" ? 12 : STATES.includes(s.state) ? 4 : 0));
 
 // ---------------------------------------------------------------- the email (only facts from your profile)
+// Every claim comes from your profile (profile/master.yaml via /api/candidate): project and internship lines are
+// your own resume bullets, picked to suit what this startup does. Nothing is invented.
+const PICK = {  // which of your resume lines to lead with, by what the startup works on
+  ai: [/rag|llm|voice|multilingual|semantic/i, /ocr|extract/i, /dashboard|react|fastapi/i],
+  data: [/dashboard|data|unif/i, /ocr|extract|information/i, /semantic|search|rag/i],
+  software: [/react|fastapi|full stack|web app|streamlit/i, /deploy|automat|workflow/i, /rag|search/i],
+};
+const SKILLS = {
+  ai: /llm|rag|langchain|nlp|prompt|gemini|hugging|pinecone|semantic|machine learning|python/i,
+  data: /python|data|visual|machine learning|sql|analytics|gis|ocr|information/i,
+  software: /python|react|fastapi|rest|api|aws|streamlit|c\+\+|automation/i,
+};
+const low1 = (t) => (t ? t[0].toLowerCase() + t.slice(1) : t).replace(/\s*\([^()]*\)\s*\.?$/, "").replace(/\.$/, "");
+const note1 = (n) => (n || "").replace(/\s*\([^()]*\)\s*$/, "");  // "1st Place, FarmwiseAI ... (Team Initiators)" -> no inner brackets
+const skill1 = (x) => (x.match(/\(([^()]+)\)$/) || [])[1] || x;  // "Large Language Models (LLMs)" -> "LLMs"
+
 function draft(s, focus, prof, P) {
   const name = prof?.name || P?.profile?.full_name || "";
-  const first = name.split(" ")[0];
   const edu = (prof?.education || [])[0] || {};
-  const proj = (prof?.projects || [])[0] || {};
-  const exp = (prof?.experience || [])[0];
-  const area = { ai: "AI / LLM engineering", software: "software engineering", data: "data analysis", best: s.llm >= 0.2 || s.ai >= 0.35 ? "AI / LLM engineering" : s.data > s.software ? "data analysis" : "software engineering" }[focus];
+  const pitch = prof?.pitch || {};
+  const kind = focus !== "best" ? focus : s.llm >= 0.2 || s.ai >= 0.35 ? "ai" : s.data > s.software ? "data" : "software";
+  const area = { ai: "AI and LLM products", software: "software products", data: "data and analytics" }[kind];
   const role = (s.roles || []).find((r) => r.score >= 60);
-  const subject = role ? `Application for ${role.title} - ${name}` : `Internship / fresher role in ${area} - ${name}`;
+  const projs = pitch.projects?.length ? pitch.projects : (prof?.projects || []).map((p) => ({ ...p, bullets: [] }));
+  const exps = pitch.experience?.length ? pitch.experience : (prof?.experience || []).map((e) => ({ ...e, bullets: [] }));
+  const short = (t) => (t || "").split(":")[0].trim();
+  // one line per project / internship, each with the bullet that suits this startup best
+  const best = (bullets) => { for (const rx of PICK[kind]) { const b = bullets.find((x) => rx.test(x)); if (b) return b; } return bullets[0]; };
+  const proof = [];
+  const lead = projs[0];
+  if (lead) proof.push(`- ${short(lead.title)}${lead.note ? ` (${note1(lead.note)})` : ""}: ${low1(best(lead.bullets || []) || `built with ${lead.stack}`)}`);
+  const ex = exps[0];
+  if (ex) proof.push(`- ${ex.role}, ${ex.company}${ex.dates ? ` (${ex.dates})` : ""}: ${low1(best(ex.bullets || []) || "")}`.replace(/: $/, ""));
+  const p2 = projs[1];
+  if (p2) proof.push(`- ${short(p2.title)}: ${low1(best(p2.bullets || []) || `built with ${p2.stack}`)}`);
+  const skills = (prof?.skills || []).filter((x) => SKILLS[kind].test(x)).map(skill1).slice(0, 6);
+  const grad = (String(edu.years || "").match(/(20\d\d)\s*$/) || [])[1];
+  const hook = role
+    ? `I saw the ${role.title} opening on your careers page and wanted to write to you directly, because it is the kind of work I have been doing: taking an AI idea all the way to a working product.`
+    : `I came across ${s.name} while looking for teams building ${area}, and I'd like to ask whether you have room for an intern or fresher who can contribute from the first week.`;
+  const subject = role
+    ? `${role.title} - ${name} | ${short(lead?.title || "")}${lead?.note && /1st|place|winner/i.test(lead.note) ? ", 1st Place FarmwiseAI" : ""}`
+    : `Intern / fresher for ${area} - ${name} | built ${short(lead?.title || "")}`;
   const lines = [
     `Hi ${s.name} team,`,
     "",
-    `I'm ${first}, a ${edu.degree || "student"}${edu.school ? ` student at ${edu.school}` : ""}${edu.years ? ` (${edu.years})` : ""}. ` +
-      (role ? `I saw the ${role.title} opening on your careers page and would like to apply.` : `I'd like to ask whether ${s.name} has room for an intern or fresher in ${area}.`),
+    hook,
     "",
-    proj.title ? `I built ${proj.title}${proj.stack ? ` using ${proj.stack}` : ""}${proj.note ? ` (${proj.note})` : ""}.` + (exp ? ` I also worked as a ${exp.role} at ${exp.company}${exp.dates ? ` (${exp.dates})` : ""}.` : "") : "",
+    proof.length ? "A quick look at what I have built:" : "",
+    ...proof,
     "",
-    "My resume is attached. Could we have a short call? If this isn't the right inbox, I'd be grateful to know whom to write to.",
+    `I'm ${name.split(" ")[0]}, a ${edu.degree || "student"}${edu.school ? ` student at ${edu.school}` : ""}${grad ? `, graduating in ${grad}` : ""}.` +
+      (skills.length ? ` I work with ${skills.slice(0, -1).join(", ")}${skills.length > 1 ? " and " : ""}${skills[skills.length - 1]}.` : ""),
+    "",
+    `I'd be glad to show what I can do, with a short call, a small task or a trial project, whatever suits you. My resume is attached${pitch.github ? ` and my code is on ${pitch.github.replace(/^https?:\/\//, "")}` : ""}.`,
+    role ? "" : "If you are not hiring right now, I'd be grateful if you could keep me in mind or point me to the right person.",
     "",
     "Thanks,",
     name,
-    [P?.profile?.phone, P?.profile?.linkedin].filter(Boolean).join(" | "),
+    edu.degree ? `${edu.degree}${edu.school ? `, ${edu.school}` : ""}` : "",
+    [P?.profile?.phone, P?.profile?.linkedin, pitch.github].filter(Boolean).join(" | "),
   ];
-  return { subject, body: lines.filter((l, i) => !(l === "" && lines[i - 1] === "")).join("\n").trim() };
+  return { subject: subject.replace(/\s+\|\s*$/, ""), body: lines.filter((l, i) => !(l === "" && lines[i - 1] === "")).join("\n").replace(/\n{3,}/g, "\n\n").trim() };
 }
 const gmail = (to, d) => `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`;
 

@@ -782,7 +782,16 @@ def opening_api(oid: str):
 @app.get("/api/candidate")
 def candidate_get():
     from . import candidate
-    return candidate.load()
+    out = dict(candidate.load())
+    # facts for the Startups page email, word for word from profile/master.yaml (never anything else)
+    out["pitch"] = {
+        "projects": [{"title": p["title"], "link": p.get("link", ""), "note": p.get("note", ""),
+                      "bullets": [b["text"] for b in p.get("bullets", [])]} for p in MASTER.get("projects", [])],
+        "experience": [{"role": e["role"], "company": e["company"], "dates": e.get("dates", ""),
+                        "bullets": [b["text"] for b in e.get("bullets", [])]} for e in MASTER.get("experience", [])],
+        "github": MASTER.get("github", ""), "portfolio": MASTER.get("portfolio_link", ""),
+    }
+    return out
 
 
 @app.put("/api/candidate")

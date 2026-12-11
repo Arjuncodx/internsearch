@@ -237,7 +237,25 @@ const Select = ({ v, set, opts }) => (
 
 // ---------------------------------------------------------------- the page
 export default function Companies({ api, act: act0, opened = {}, go, initialTab, careers, isStatic, toast }) {
-  const [d, setD] = useState(null);
+  const [raw, setD] = useState(null);
+  // fresher roles from the last month (or two); each company's numbers are counted over that window only
+  const [days, setDays] = useState(() => +(sessionStorage.getItem("is_days") || 30));
+  useEffect(() => sessionStorage.setItem("is_days", days), [days]);
+  const d = useMemo(() => {
+    if (!raw) return null;
+    const cut = Date.now() - days * 864e5, week = Date.now() - 7 * 864e5;
+    const when = (o) => new Date(o.posted_at || o.first_seen).getTime() || 0;
+    const openings = (raw.openings || []).filter((o) => when(o) >= cut);
+    const by = {};
+    openings.forEach((o) => { (by[o.company_key] = by[o.company_key] || []).push(o); });
+    const companies = (raw.companies || []).filter((c) => by[c.key] || c.applied).map((c) => {
+      const rs = by[c.key] || [];
+      return { ...c, openings: rs.length, stored: rs.length, matches: rs.filter((o) => o.score >= 60).length,
+        strong: rs.filter((o) => o.score >= 75).length, best: Math.max(0, ...rs.map((o) => o.score)),
+        new_week: rs.filter((o) => new Date(o.first_seen).getTime() >= week).length };
+    });
+    return { ...raw, openings, companies };
+  }, [raw, days]);
   const [prof, setProf] = useState(null);
   const [tab, setTab] = useState(() => { const t = initialTab || sessionStorage.getItem("is_co_tab") || "companies"; return t === "foryou" ? "companies" : t; });
   const [sel, setSel] = useState(null);   // full-page company (phones, and "All roles at X")
@@ -327,7 +345,8 @@ export default function Companies({ api, act: act0, opened = {}, go, initialTab,
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">Companies</h1>
           <p className="mt-1 max-w-2xl text-[14px] text-slate-500">
-            Established companies (mid-size and large) whose own job boards and careers pages are checked every few hours. Only roles in India.
+            Established companies (mid-size and large) whose own job boards and careers pages are checked every few hours.
+            Only fresher and intern roles in AI, data and software, in India, posted in the last {days === 30 ? "month" : "2 months"}.
             Startups are on the <button onClick={() => go && go("startups")} className="underline decoration-slate-300 underline-offset-2 hover:text-slate-900">Startups</button> page, never repeated here.
           </p>
           {prof && <button onClick={() => go && go("profile")} className="mt-1 text-[12.5px] text-slate-400 hover:text-slate-800">Matching against {(prof.skills_canonical || []).length} skills · {prof.level} · <span className="underline underline-offset-2">edit</span></button>}
@@ -374,10 +393,11 @@ export default function Companies({ api, act: act0, opened = {}, go, initialTab,
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <SearchBox v={f.q} set={(v) => setF({ ...f, q: v })} ph="Search a company, city or role (e.g. data analyst)" />
+            <Select v={days} set={(v) => setDays(+v)} opts={[[30, "Posted in the last month"], [60, "Last 2 months"]]} />
             <Select v={f.sort} set={(v) => setF({ ...f, sort: v })} opts={[["matches", "Best for you"], ["fresh", "Newest roles"], ["size", "Biggest first"], ["openings", "Most roles"], ["checked", "Recently checked"], ["name", "A–Z"]]} />
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[13px]">
-            {[["freshers", "Freshers / interns welcome"], ["fresh", "New roles this week"], ["south", "South India"], ["all", "Also ones with no role for me"]].map(([k, l]) => (
+            {[["fresh", "New roles this week"], ["south", "South India"], ["all", "Also ones with no role for me"]].map(([k, l]) => (
               <button key={k} onClick={() => setF({ ...f, [k]: !f[k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${f[k] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"}`}>{f[k] && <Check className="h-3.5 w-3.5" />}{l}</button>
             ))}
             {(f.city || f.industry || f.q || f.size || f.fresh || f.freshers || f.south || f.all) && <button onClick={() => setF({ ...f, city: "", industry: "", q: "", size: "", fresh: false, freshers: false, south: false, all: false })} className="btn-link">Clear</button>}
@@ -401,7 +421,7 @@ export default function Companies({ api, act: act0, opened = {}, go, initialTab,
                     <div><div className={`font-semibold tabular-nums ${c.new_week ? "text-sky-700" : "text-slate-300"}`}>{c.new_week || "—"}</div><div className="text-slate-500">new this week</div></div>
                   </div>
                   {top && top.score >= 60 && <div className="mt-2.5 truncate rounded-lg bg-emerald-50/70 px-2.5 py-1.5 text-[12px] text-emerald-800"><b className="tabular-nums">{top.score}%</b> · {top.title}</div>}
-                  {fresherN(c) > 0 && <div className="mt-1.5 text-[12px] text-slate-500">{fresherN(c)} role{fresherN(c) > 1 ? "s" : ""} open to freshers / interns</div>}
+                  {top && <div className="mt-1.5 text-[12px] text-slate-500">{top.posted_at ? `Posted ${new Date(top.posted_at).toLocaleDateString([], { day: "numeric", month: "short" })}` : `Seen ${ago(top.first_seen)}`}</div>}
                   <div className="mt-auto pt-2.5 text-[12px] font-medium text-slate-400 transition group-hover:text-slate-900">See all roles →</div>
                 </button>
               );
@@ -443,6 +463,7 @@ export default function Companies({ api, act: act0, opened = {}, go, initialTab,
         <div className="mt-6">
           <div className="flex flex-wrap items-center gap-2">
             <SearchBox v={of.q} set={(v) => setOf({ ...of, q: v })} ph="Search role, company, skill or city" />
+            <Select v={days} set={(v) => setDays(+v)} opts={[[30, "Posted in the last month"], [60, "Last 2 months"]]} />
             <Select v={of.min} set={(v) => setOf({ ...of, min: +v })} opts={[[0, "Any match"], [60, "60%+ match"], [75, "75%+ match"], [90, "90%+ match"]]} />
             <Select v={of.region} set={(v) => setOf({ ...of, region: v })} opts={[["", "Anywhere"], ["remote", "Remote"], ["south", "South India"], ["india", "Rest of India"]]} />
             <Select v={of.kind} set={(v) => setOf({ ...of, kind: v })} opts={[["", "Any type"], ["internship", "Internship"], ["fresher", "Fresher job"], ["job", "Full-time"]]} />

@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
-from . import company_check, filtering
+from . import company_check, filtering, matching
 from .common import DATA, log, now_ist
 from .db import connect
 from .sources import ats, polite
@@ -456,10 +456,23 @@ def listing(con):
         if con.execute("SELECT name FROM sqlite_master WHERE name='company_verdicts'").fetchone() else set()
     roles = {}
     try:
+        # fresher / intern roles from the last 2 months only (matching.fresher_level / recent)
         for r in con.execute("""SELECT o.company_key, o.id, o.title, o.location, o.url, o.first_seen, o.posted_at, o.kind,
-                                       COALESCE(m.score, 0) score
-                                FROM openings o LEFT JOIN match_cache m ON m.id = o.id WHERE o.closed_at=''"""):
-            roles.setdefault(r["company_key"], []).append(dict(r))
+                                       o.description, COALESCE(m.score, 0) score
+                                FROM openings o LEFT JOIN match_cache m ON m.id = o.id WHERE o.closed_at=''
+                                AND o.company_key IN (SELECT company_key FROM startups WHERE status='ok')"""):
+            r = dict(r)
+            if not matching.recent(r) or not matching.fresher_level(r)[0]:
+                continue
+            roles.setdefault(r["company_key"], []).append(r)
+        # scored against your profile (cached); roles of another field (sales, HR...) are dropped like on Companies
+        from . import intel
+        flat = [x for rs in roles.values() for x in rs]
+        sc = intel.scores(con, flat)
+        for k in list(roles):
+            roles[k] = [{**{a: b for a, b in x.items() if a != "description"}, "score": sc[x["id"]]["score"],
+                         "title": intel.clean_title(x["title"])}
+                        for x in roles[k] if intel.in_focus(sc[x["id"]], x.get("title") or "")]
     except Exception:
         pass
     meta = {}

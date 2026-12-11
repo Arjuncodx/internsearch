@@ -267,6 +267,8 @@ export default function Startups({ api, isStatic, toast, P }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(null);
   const [appliedOpen, setAppliedOpen] = useState(false);
+  const [days, setDays] = useState(() => +(sessionStorage.getItem("is_days") || 30));
+  useEffect(() => sessionStorage.setItem("is_days", days), [days]);
   const [focus, setFocus] = useState(() => sessionStorage.getItem("is_st_focus") || "ai");
   const [f, setF] = useState(() => { try { return { ...EMPTY, ...JSON.parse(sessionStorage.getItem("is_st_f") || "{}") }; } catch { return EMPTY; } });
   const [sel, setSel] = useState(null);
@@ -275,7 +277,14 @@ export default function Startups({ api, isStatic, toast, P }) {
   useEffect(() => { sessionStorage.setItem("is_st_focus", focus); sessionStorage.setItem("is_st_f", JSON.stringify(f)); setShow(36); }, [focus, f]);
   const close = useCallback(() => setSel(null), []);
 
-  const all = d?.startups || [];
+  // fresher roles from the last month (or two) only; counts follow the window
+  const all = useMemo(() => {
+    const cut = Date.now() - days * 864e5;
+    return (d?.startups || []).map((s) => {
+      const rs = (s.roles || []).filter((r) => (new Date(r.posted_at || r.first_seen).getTime() || 0) >= cut);
+      return { ...s, roles: rs, roles_count: rs.length, roles_good: rs.filter((r) => r.score >= 60).length, best_role: rs.length ? Math.max(...rs.map((r) => r.score)) : 0 };
+    });
+  }, [d, days]);
   const real = f.all ? all : all.filter((s) => s.genuine);
   const inState = (s) => f.state === "all" || (f.state === "south" ? STATES.includes(s.state) : s.state === f.state);
   // startups you emailed / applied to / heard back from live on their own tab, so the list shows only new ones
@@ -323,7 +332,7 @@ export default function Startups({ api, isStatic, toast, P }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">Startups</h1>
-          <p className="mt-1 max-w-2xl text-[14px] text-slate-500">Indian startups whose own websites were read: what they do, where, who to email and what's open. Only ones with real hiring signs are shown: open roles, a careers page or a careers inbox.</p>
+          <p className="mt-1 max-w-2xl text-[14px] text-slate-500">Indian startups whose own websites were read: what they do, where, who to email and what's open. Only ones with real hiring signs are shown: open roles, a careers page or a careers inbox. Roles listed are fresher / intern roles in AI, data and software from the last {days === 30 ? "month" : "2 months"}.</p>
         </div>
         {d && (
           <div className="flex gap-6 text-right">
@@ -370,6 +379,9 @@ export default function Startups({ api, isStatic, toast, P }) {
         <select value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} className="input !w-auto cursor-pointer max-sm:!w-full" disabled={!districts.length}>
           <option value="">All districts</option>
           {districts.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+        </select>
+        <select value={days} onChange={(e) => setDays(+e.target.value)} className="input !w-auto cursor-pointer max-sm:!w-full" title="Only fresher / intern roles posted in this time">
+          <option value={30}>Roles from the last month</option><option value={60}>Last 2 months</option>
         </select>
         <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className="input !w-auto cursor-pointer max-sm:!w-full">
           <option value="best">Best bets</option><option value="roles">Most roles for me</option><option value="reach">Chance to hear back</option>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bars, Funnel, Modal, scoreTone, when } from "./ui.jsx";
-import { ArrowUpRight, Bookmark, Check, Copy, ExternalLink, Link2, Mail, MapPin, MessageCircle, Search, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Check, ChevronDown, Copy, ExternalLink, Link2, Mail, MapPin, MessageCircle, Search, X } from "lucide-react";
 
 // ================================================================ Startups
 // Every Indian startup whose own website was read (hunter/startups.py): what it does, where it is, the public emails
@@ -200,7 +200,8 @@ function Card({ s, onOpen }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-[15px] font-semibold text-slate-900">{s.name}</span>
-            {s.user_state && <span className="shrink-0 rounded bg-slate-900 px-1.5 py-px text-[10.5px] font-medium text-white">{STATE_LABEL[s.user_state]}</span>}
+            {s.user_state ? <span className="shrink-0 rounded bg-slate-900 px-1.5 py-px text-[10.5px] font-medium text-white">{STATE_LABEL[s.user_state]}</span>
+              : s.applied && <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-px text-[10.5px] font-medium text-white">Applied</span>}
           </div>
           <div className="mt-0.5 flex items-center gap-1 text-[12.5px] text-slate-500"><MapPin className="h-3 w-3 shrink-0" /><span className="truncate">{[s.city || s.district, s.state].filter(Boolean).join(", ") || "Location not on their site"}</span></div>
         </div>
@@ -226,6 +227,7 @@ const EMPTY = { q: "", state: "south", district: "", email: false, hiring: false
 export default function Startups({ api, isStatic, toast, P }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(null);
+  const [appliedOpen, setAppliedOpen] = useState(false);
   const [focus, setFocus] = useState(() => sessionStorage.getItem("is_st_focus") || "ai");
   const [f, setF] = useState(() => { try { return { ...EMPTY, ...JSON.parse(sessionStorage.getItem("is_st_f") || "{}") }; } catch { return EMPTY; } });
   const [sel, setSel] = useState(null);
@@ -237,7 +239,10 @@ export default function Startups({ api, isStatic, toast, P }) {
   const all = d?.startups || [];
   const real = f.all ? all : all.filter((s) => s.genuine);
   const inState = (s) => f.state === "all" || (f.state === "south" ? STATES.includes(s.state) : s.state === f.state);
-  const base = real.filter((s) => FOCUS[focus].test(s));
+  // startups you emailed / applied to / heard back from live on their own tab, so the list shows only new ones
+  const approached = (s) => !!s.applied || ["emailed", "applied", "replied"].includes(s.user_state);
+  const appliedList = all.filter(approached).sort((a, b) => ((b.applied?.at || b.user_at || "") > (a.applied?.at || a.user_at || "") ? 1 : -1));
+  const base = real.filter((s) => !approached(s) && FOCUS[focus].test(s));
   const stateCounts = useMemo(() => { const c = {}; base.forEach((s) => { c[s.state || ""] = (c[s.state || ""] || 0) + 1; }); return c; }, [d, focus, f.all]);  // eslint-disable-line react-hooks/exhaustive-deps
   const districts = useMemo(() => {
     const c = {};
@@ -256,7 +261,7 @@ export default function Startups({ api, isStatic, toast, P }) {
     if (!isStatic) api.post(`/api/startups/${encodeURIComponent(s.key)}/state`, { state: st }).catch(() => toast && toast("Couldn't save. Is the app running?"));
   };
   const reading = d?.counts?.new || 0;
-  const contacted = all.filter((s) => ["emailed", "applied", "replied"].includes(s.user_state)).length;
+  const contacted = appliedList.length;
   const chip = (k, l, n) => <button onClick={() => setF({ ...f, [k]: !f[k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${f[k] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"}`}>{f[k] && <Check className="h-3.5 w-3.5" />}{l}{n != null && <span className={f[k] ? "text-slate-300" : "text-slate-400"}>{n}</span>}</button>;
 
   // charts: where (state, then district inside one state) and what they do; a click filters
@@ -333,13 +338,25 @@ export default function Startups({ api, isStatic, toast, P }) {
         </select>
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {chip("hiring", "Has open roles")}{chip("email", "Has an email")}{chip("fresher", "Takes interns / freshers")}{chip("open", "Not contacted yet")}
+        {chip("hiring", "Has open roles")}{chip("email", "Has an email")}{chip("fresher", "Takes interns / freshers")}
         {chip("all", "Show all, even without hiring signs")}
         {JSON.stringify(f) !== JSON.stringify(EMPTY) && <button onClick={() => setF(EMPTY)} className="btn-link ml-1 text-[13px]">Clear</button>}
         <span className="ml-auto text-[13px] text-slate-500">{list.length.toLocaleString("en-IN")} startups</span>
       </div>
 
       {!d && <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-48 animate-pulse rounded-xl bg-white" />)}</div>}
+      {d && appliedList.length > 0 && (
+        <details className="group mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40" open={appliedOpen} onToggle={(e) => setAppliedOpen(e.currentTarget.open)}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[14px] font-medium text-emerald-900">
+            <Check className="h-4 w-4" /> Applied or emailed: {appliedList.length} startup{appliedList.length > 1 ? "s" : ""}
+            <span className="font-normal text-emerald-800/70">(kept out of the list below, so only new ones show there)</span>
+            <ChevronDown className="ml-auto h-4 w-4 transition group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-3">
+            {appliedList.map((s) => <Card key={s.key} s={s} onOpen={() => setSel(s.key)} />)}
+          </div>
+        </details>
+      )}
       {d && (list.length ? (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

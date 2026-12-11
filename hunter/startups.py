@@ -449,6 +449,8 @@ def reach(s, roles, good_roles):
 def listing(con):
     """Every readable Indian startup for the Startups page."""
     setup(con)
+    from . import applied as _applied
+    done = _applied.by_company(con)
     bad = {r["key"] for r in con.execute("SELECT key FROM company_verdicts WHERE verdict IN "
                                          "('course_seller','certificate_internship','staffing_agency')")} \
         if con.execute("SELECT name FROM sqlite_master WHERE name='company_verdicts'").fetchone() else set()
@@ -500,6 +502,7 @@ def listing(con):
         # or a site that says it is hiring. Others are still listed, behind "Show all".
         s["genuine"] = bool(s["roles_count"] or s["careers_url"] or s["hiring_signal"]
                             or any(e.get("kind") == "careers" for e in s["emails"]))
+        s["applied"] = done.get(s["company_key"]) or done.get(s["key"])
         out.append(s)
     return {"startups": out, "generated_at": now_ist().isoformat(),
             "counts": {r["status"]: r["n"] for r in con.execute("SELECT status, COUNT(*) n FROM startups GROUP BY status")}}

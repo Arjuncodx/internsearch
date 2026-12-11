@@ -88,3 +88,37 @@ def test_course_catalogue_site_records_nothing():
     openings.record(con, "greenhouse:real", "Real", [{"id": "4", "title": "University Recruiting Coordinator"},
                                                       {"id": "5", "title": "Software Engineer"}])
     assert con.execute("SELECT COUNT(*) FROM openings WHERE company_key='greenhouse:real'").fetchone()[0] >= 1
+
+
+def test_company_size_says_why():
+    from hunter.intel import company_size
+    assert company_size({"employees": 5000}, 3)[0] == "large"
+    assert company_size({"listed": 1}, 0) == ("large", "listed on a stock exchange (Wikidata)")
+    assert company_size({"employees": 300}, 0)[0] == "mid"
+    assert company_size(None, 150) == ("large", "150 roles open worldwide")
+    assert company_size(None, 25)[0] == "mid"
+    assert company_size(None, 3) == ("small", "3 roles open")
+
+
+def test_applied_company_moves_to_applied_list():
+    import sqlite3
+    from hunter import applied, openings
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    openings.setup(con)
+    con.execute("CREATE TABLE companies (key TEXT, name TEXT, domain TEXT, status TEXT)")
+    con.execute("""CREATE TABLE jobs (company TEXT, title TEXT, url TEXT, domain TEXT, sent_at TEXT, found_at TEXT,
+                   user_status TEXT, status TEXT)""")
+    con.execute("""INSERT INTO openings (id, company_key, company, title, url, closed_at) VALUES
+                   ('o1', 'greenhouse:acme', 'Acme Robotics', 'Machine Learning Intern', 'https://job-boards.greenhouse.io/acme/jobs/1', ''),
+                   ('o2', 'greenhouse:acme', 'Acme Robotics', 'Data Analyst', 'https://job-boards.greenhouse.io/acme/jobs/2', '')""")
+    # the extension saw a submission on the role's own page (no id): matched by page
+    got = applied.mark(con, url="https://job-boards.greenhouse.io/acme/jobs/1?gh_src=x", how="extension")
+    assert got and got["company_key"] == "greenhouse:acme" and got["title"] == "Machine Learning Intern"
+    # by company + role words in the page title
+    assert applied.mark(con, title="Thank you for applying - Data Analyst at Acme Robotics", how="extension")["title"] == "Data Analyst"
+    assert applied.mark(con, title="Some other company - Engineer") is None
+    done = applied.by_company(con)
+    assert len(done["greenhouse:acme"]["roles"]) == 2
+    applied.undo(con, "greenhouse:acme")
+    assert "greenhouse:acme" not in applied.by_company(con)

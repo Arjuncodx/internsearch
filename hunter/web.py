@@ -747,6 +747,25 @@ def startups_state(key: str, body: dict = Body(...)):
         con.close()
 
 
+@app.post("/api/applied")
+def applied_api(body: dict = Body(...)):
+    """An application the website knows about: the extension saw a submission, or you pressed "I applied".
+    Matched to a stored role (same id, same page, or company + role words). Undo with {"undo": true}."""
+    from . import applied, intel
+    con = connect()
+    try:
+        if body.get("undo"):
+            applied.undo(con, body.get("company_key", ""), body.get("id"))
+            got = {"company_key": body.get("company_key", "")}
+        else:
+            got = applied.mark(con, body.get("id", ""), body.get("url", ""), body.get("title", ""), body.get("company", ""),
+                               body.get("company_key", ""), body.get("how", "manual"))
+        intel._CACHE["data"] = None  # the lists change
+        return {"ok": bool(got), "match": got}
+    finally:
+        con.close()
+
+
 @app.get("/api/openings/{oid}")
 def opening_api(oid: str):
     from . import intel

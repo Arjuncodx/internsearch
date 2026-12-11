@@ -82,6 +82,11 @@ def save_state(out_file):
                     src, dst = sqlite3.connect(p), sqlite3.connect(tmp)
                     src.backup(dst)
                     src.close()
+                    # keep the saved file well under GitHub's 100 MB file limit
+                    dst.row_factory = sqlite3.Row
+                    from . import openings
+                    log.info("state trimmed: %s", openings.prune(dst))
+                    dst.execute("VACUUM")
                     dst.close()
                     tar.add(tmp, arcname=rel)
             else:

@@ -29,7 +29,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_try.outputs.page_url }}
     env:
       HUNTER_DELIVERY: drafts
       WEB_PASSWORD: ${{ secrets.WEB_PASSWORD }}
@@ -102,8 +102,19 @@ jobs:
         with:
           path: web/dist-static
 
-      - id: deploy
+      - id: deploy_try
         if: always() && steps.load.outcome == 'success'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      # GitHub sometimes can't see the just-uploaded website for a few seconds ("No artifacts named github-pages"):
+      # wait and publish again
+      - name: Wait before publishing again
+        if: always() && steps.deploy_try.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy
+        if: always() && steps.deploy_try.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Keep the hourly schedule switched on

@@ -374,6 +374,9 @@ def onsite_ok(work_mode_, location):
 
 
 def check(job):
+    nj = not_a_job(job.get("title"))
+    if nj:
+        return False, nj
     old, why = too_old(job.get("posted_at"), job.get("source"))
     if old:
         return False, why
@@ -406,3 +409,54 @@ def norm_key(company, title):
     t = re.sub(r"\b(remote|hybrid|onsite|on-site|work from home|wfh|full[- ]time|part[- ]time|urgent|hiring|immediate joiner|"
                r"2025|2026|2027|batch)\b", "", t)
     return re.sub(r"[^a-z0-9]", "", c) + "|" + re.sub(r"[^a-z0-9]", "", t)
+
+
+# ---------------------------------------------------------------- is this title a job at all?
+# Careers pages also link blog posts, guides, result notices and "join our talent community" forms; those must
+# never be shown as openings.
+_ARTICLE = re.compile(
+    r"\b(?:step[- ]by[- ]step|how to|tips (?:for|to|on)|best practices|webinar|case study|e-?book|blog|whitepaper|"
+    r"press release|podcast|checklist|explained|what is|a guide|the guide|ultimate guide|guide to|"
+    r"\d+ (?:reasons|things|steps|ways|tips|mistakes))\b"
+    r"|^(?:must see|notification of results|notice no|declaration of results|result of|results? for the post)"
+    r"|talent (?:community|network|pool)|not seeing what you|don'?t see (?:a|the|your)|general application|"
+    r"open application|spontaneous application|future opportunit|submit your (?:cv|resume)|drop your (?:cv|resume)", re.I)
+_JOB_WORD = re.compile(
+    r"\b(?:engineer|developer|intern|internship|analyst|manager|associate|executive|specialist|lead|scientist|designer|"
+    r"officer|consultant|trainee|architect|administrator|programmer|tester|technician|coordinator|assistant|head|"
+    r"director|researcher|fellow|apprentice|representative|writer|editor|accountant|marketer|recruiter|trainer|"
+    r"teacher|faculty|professor|nurse|operator|advisor|counsel+or|strategist|sde|swe|devops|qa)(?:s|es)?\b", re.I)
+
+
+def site_title_ok(title):
+    """A role read off a company's own website (not a job board) must name a job: 'Data Analytics', 'Fresher Jobs in
+    Pune', '6 AI Career Lessons from ...' are section headings, link lists and articles."""
+    t = title or ""
+    return bool(_JOB_WORD.search(t)) and not re.search(r"\bjobs in\b|\bago\s*$|[{}<>$]", t, re.I)
+
+
+_COURSE_TITLE = re.compile(
+    r"\b(?:certification|certificate (?:course|program)|course|courses|colleges?|universit(?:y|ies)|admissions?|exams?|"
+    r"syllabus|mock tests?|scholarships?|bootcamp|masterclass|degree program|online (?:mba|mca|degree)|top \d+)\b", re.I)
+
+
+def course_like(title):
+    """A course / college / exam page title (education portals list these under 'careers')."""
+    t = title or ""
+    return bool(_COURSE_TITLE.search(t)) and not re.search(r"\b(?:intern|engineer|developer|analyst|associate|executive|manager|teacher|faculty|professor|trainer|counsel+or)\b", t, re.I)
+
+
+def not_a_job(title):
+    """Why this 'opening' is not a job ('' when it looks like one)."""
+    t = (title or "").strip()
+    if len(t) < 3:
+        return "no title"
+    if course_like(t):
+        return "a course / college / exam page, not a job"
+    if _ARTICLE.search(t):
+        return "an article / notice / talent-pool form, not a job"
+    if t.endswith("?") and not _JOB_WORD.search(t):
+        return "a question, not a job"
+    if ":" in t and len(t.split()) >= 8 and not _JOB_WORD.search(t):
+        return "an article title, not a job"
+    return ""

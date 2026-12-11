@@ -12,6 +12,7 @@ import re
 from datetime import timedelta
 
 from .common import now_ist
+from .filtering import not_a_job, site_title_ok
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS openings (
@@ -51,6 +52,10 @@ def prune(con):
     """Keep the database small: drop long-closed openings, keep descriptions only where they matter
     (your kind of role, in India, matching 40%+), and forget match results of openings that are gone."""
     setup(con)
+    articles = [r["id"] for r in con.execute("SELECT id, title FROM openings") if not_a_job(r["title"])]
+    for i in range(0, len(articles), 500):
+        part = articles[i:i + 500]
+        con.execute(f"DELETE FROM openings WHERE id IN ({','.join('?' * len(part))})", part)
     cut = (now_ist() - timedelta(days=CLOSED_DAYS)).isoformat()
     gone = con.execute("DELETE FROM openings WHERE closed_at!='' AND closed_at<?", (cut,)).rowcount
     con.execute("UPDATE openings SET description=substr(description, 1, ?) WHERE length(description)>?", (DESC_MAX, DESC_MAX))
@@ -64,7 +69,7 @@ def prune(con):
     if has_match:
         con.execute("DELETE FROM match_cache WHERE id NOT IN (SELECT id FROM openings) AND id NOT IN (SELECT id FROM jobs)")
     con.commit()
-    return {"closed_removed": gone, "descriptions_cleared": len(blank)}
+    return {"not_jobs_removed": len(articles), "closed_removed": gone, "descriptions_cleared": len(blank)}
 
 
 def record(con, company_key, company, jobs, unchanged=False):
@@ -74,14 +79,18 @@ def record(con, company_key, company, jobs, unchanged=False):
     if unchanged:
         con.execute("UPDATE openings SET last_seen=? WHERE company_key=? AND closed_at=''", (now, company_key))
         return 0, 0
-    from .filtering import job_kind
+    from .filtering import course_like, job_kind
+    if company_key.startswith("site:") and sum(1 for j in jobs or [] if course_like(j.get("title"))) >= 2:
+        # a course catalogue / education portal (its "careers" section lists certifications and colleges): none of
+        # its links are openings, including the ones titled like jobs ("Data Scientist" = a career guide)
+        jobs = []
     seen, new = set(), 0
     old = {r["id"]: r for r in con.execute("SELECT id, title, location, description, closed_at FROM openings WHERE company_key=?",
                                            (company_key,))}
     for j in jobs or []:
         jid = j.get("id")
-        if not jid or jid in seen:
-            continue
+        if not jid or jid in seen or not_a_job(j.get("title")) or (company_key.startswith("site:") and not site_title_ok(j.get("title"))):
+            continue  # blog posts, result notices, "join our talent community" forms are not openings
         seen.add(jid)
         full = j.get("description") or ""
         desc = full[:DESC_MAX] if _keep_desc(j) else ""

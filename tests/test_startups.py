@@ -54,3 +54,37 @@ def test_prune_clears_descriptions_of_other_roles():
     openings.prune(con)
     d = {r["id"]: r["description"] for r in con.execute("SELECT id, description FROM openings")}
     assert len(d["a"]) == openings.DESC_MAX and d["b"] == ""
+
+
+def test_articles_courses_and_forms_are_not_jobs():
+    from hunter.filtering import not_a_job
+    for t in ("Adopting AI in Hiring: A Step-by-Step Guide to Smart, Ethical Integration",
+              "Not seeing what you're looking for? Join Our Talent Community!", "Data Analytics Certification",
+              "Top Data Science Colleges", "General Application", "Notice No. 35 - Declaration of Results"):
+        assert not_a_job(t), t
+    for t in ("Machine Learning Intern", "Data Analyst (Fresher)", "Graduate Engineer Trainee", "Launchpad Fellowship"):
+        assert not not_a_job(t), t
+
+
+def test_title_must_say_tech_role():
+    from hunter import candidate, matching
+    prof = candidate.load()
+    job = lambda t: {"title": t, "description": "Python, SQL, machine learning. Freshers welcome.", "location": "Chennai"}
+    assert matching.match(job("Team Leader"), prof)["score"] < 60
+    assert matching.match(job("Intern - Talent Acquisition"), prof)["score"] < 60
+    assert matching.match(job("Graduate Engineer Trainee"), prof)["score"] >= 60
+    assert matching.match(job("AI Engineer Intern"), prof)["score"] >= 60
+
+
+def test_course_catalogue_site_records_nothing():
+    import sqlite3
+    from hunter import openings
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    jobs = [{"id": "1", "title": "Data Science Certification"}, {"id": "2", "title": "Top Engineering Colleges"},
+            {"id": "3", "title": "Data Scientist"}]
+    openings.record(con, "site:edu.example", "Edu", jobs)
+    assert con.execute("SELECT COUNT(*) FROM openings").fetchone()[0] == 0
+    openings.record(con, "greenhouse:real", "Real", [{"id": "4", "title": "University Recruiting Coordinator"},
+                                                      {"id": "5", "title": "Software Engineer"}])
+    assert con.execute("SELECT COUNT(*) FROM openings WHERE company_key='greenhouse:real'").fetchone()[0] >= 1

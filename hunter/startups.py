@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
 from . import company_check, filtering
@@ -454,7 +454,8 @@ def listing(con):
         if con.execute("SELECT name FROM sqlite_master WHERE name='company_verdicts'").fetchone() else set()
     roles = {}
     try:
-        for r in con.execute("""SELECT o.company_key, o.id, o.title, o.location, o.url, o.first_seen, COALESCE(m.score, 0) score
+        for r in con.execute("""SELECT o.company_key, o.id, o.title, o.location, o.url, o.first_seen, o.posted_at, o.kind,
+                                       COALESCE(m.score, 0) score
                                 FROM openings o LEFT JOIN match_cache m ON m.id = o.id WHERE o.closed_at=''"""):
             roles.setdefault(r["company_key"], []).append(dict(r))
     except Exception:
@@ -470,10 +471,12 @@ def listing(con):
             continue
         s["emails"] = json.loads(s["emails"] or "[]")
         rs = [x for x in roles.get(s["company_key"], []) if not matching_abroad(x["location"])]
-        rs.sort(key=lambda x: -x["score"])
+        # your best roles first; among similar matches, the newest first
+        rs.sort(key=lambda x: -(x["score"] + _fresh_bonus(x.get("posted_at") or x.get("first_seen"))))
         good = sum(1 for x in rs if x["score"] >= 60)
         s["reach"], s["reach_why"] = reach(s, len(rs), good)
-        s["roles"] = [{k: x[k] for k in ("id", "title", "location", "url", "score", "first_seen")} for x in rs[:12]]
+        s["roles"] = [{k: x.get(k) or "" for k in ("id", "title", "location", "url", "score", "first_seen", "posted_at", "kind")}
+                      for x in rs[:30]]
         s["roles_count"], s["roles_good"] = len(rs), good
         s["best_role"] = rs[0]["score"] if rs else 0
         # what the directory that listed it says (sector / technology tags) lifts the reading of its own site
@@ -493,9 +496,22 @@ def listing(con):
         # how close its work is to yours (AI / LLM first, then data, then software)
         s["fit"] = round(max(100 * s["llm"], 85 * s["ai"], 70 * s["data"], 65 * s["software"]))
         s.pop("careers_page_html", None)
+        # real hiring signs: open roles read from its own careers page, a careers page, a careers / HR inbox,
+        # or a site that says it is hiring. Others are still listed, behind "Show all".
+        s["genuine"] = bool(s["roles_count"] or s["careers_url"] or s["hiring_signal"]
+                            or any(e.get("kind") == "careers" for e in s["emails"]))
         out.append(s)
     return {"startups": out, "generated_at": now_ist().isoformat(),
             "counts": {r["status"]: r["n"] for r in con.execute("SELECT status, COUNT(*) n FROM startups GROUP BY status")}}
+
+
+def _fresh_bonus(when):
+    """+8 for a role posted / first seen in the last 2 weeks, +4 within a month."""
+    try:
+        age = (now_ist().replace(tzinfo=None) - datetime.fromisoformat((when or "")[:19])).days
+    except ValueError:
+        return 0
+    return 8 if age <= 14 else 4 if age <= 31 else 0
 
 
 def matching_abroad(location):

@@ -15,7 +15,7 @@ import re
 
 from . import filtering
 
-RULES_VERSION = 6  # bump when the scoring rules change: cached scores are recomputed
+RULES_VERSION = 7  # bump when the scoring rules change: cached scores are recomputed
 
 # canonical skill -> aliases (lower case). Only skills listed here are recognised, in jobs and on your profile.
 SKILLS = {
@@ -94,7 +94,9 @@ FAMILIES = [
     ("ai_ml", r"\b(ai|ml|machine learning|deep learning|llm|genai|gen ai|generative|nlp|computer vision|mlops|applied scientist|research engineer|data scientist|data science|prompt)\b"),
     ("data", r"\b(data analyst|analytics|business analyst|bi developer|power bi|data engineer|etl|data)\b"),
     ("frontend", r"\b(frontend|front-end|ui developer|web developer)\b"),
-    ("software", r"\b(software|backend|back-end|full[- ]?stack|developer|sde|swe|programmer|engineer(?:ing)? intern|systems engineer|api)\b"),
+    ("software", r"\b(software|backend|back-end|full[- ]?stack|developer|sde|swe|programmer|engineer(?:ing)? intern|systems engineer|api|"
+                 r"(?:graduate |trainee )?engineer(?:ing)? trainee|trainee (?:software |graduate )?engineer|technical intern|"
+                 r"tech intern|technology intern|it intern|research intern|r&d intern|engineering graduate|associate engineer)\b"),
 ]
 RELATED = {"ai_ml": {"data", "software"}, "data": {"ai_ml", "software"}, "software": {"ai_ml", "frontend", "devops", "data"},
            "frontend": {"software"}, "devops": {"software"}, "qa": {"software"}, "mobile": {"software"}}
@@ -170,12 +172,13 @@ def match(job, profile):
         val = (have_ + 1) / (denom + 2)
         note = f"{len(got_req)} of {len(req)} required skills" + (f", {len(got_pref)} of {len(pref)} nice-to-have" if pref else "")
     else:
-        got_req, got_pref, val, cover, note = set(), set(), 0.5, 0.5, "the listing names no skills we recognise"
+        got_req, got_pref, val, cover, note = set(), set(), 0.35, 0.5, "the listing names no skills we recognise"
     parts["skills"] = (round(50 * val), 50, note)
 
     # role
     want = set(profile.get("role_families") or [])
-    fam = families(title) or families(desc[:400])  # most specific first (see FAMILIES order)
+    title_fam = families(title)
+    fam = title_fam or families(desc[:400])  # most specific first (see FAMILIES order)
     if not fam:
         rv, rnote = 0.4, "role type unclear from the title"
     elif fam[0] in want:  # the most specific family decides ("DevSecOps ... Software" is DevOps)
@@ -231,6 +234,12 @@ def match(job, profile):
     parts["education"] = (round(5 * dv), 5, dnote)
 
     score = sum(p[0] for p in parts.values())
+    # the title itself must say it's your kind of role: "Team Leader" or "Talent Acquisition Intern" at a tech
+    # company is not, whatever the company's description says
+    if not title_fam:
+        score = min(score, 55)
+    elif title_fam[0] not in want and not (want & RELATED.get(title_fam[0], set())):
+        score = min(score, 40)
     if cover < 0.3:
         score = min(score, 59)  # you have few of the skills it asks for
     if lv == 0:

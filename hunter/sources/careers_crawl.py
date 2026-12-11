@@ -257,7 +257,7 @@ def _schedule(con, row, res):
 # Small Indian companies first: Indian job-board systems, Indian company lists, companies known to be in India.
 # European boards found in the web index (Personio, Teamtailor...) wait behind them.
 _INDIAN_FIRST = ("(country='India' OR ats IN ('keka','zoho','zohocom','freshteam') OR origin IN "
-                 "('yc','wikidata','wikidata_south','infopark','technopark','ulcyberpark','github_list','companies.yaml','config.yaml',"
+                 "('yc','wikidata','wikidata_south','wikidata_large','infopark','technopark','ulcyberpark','github_list','companies.yaml','config.yaml',"
                  "'commoncrawl:kula'))")
 
 
@@ -279,7 +279,9 @@ def due(con, limit):
                           (now, limit)).fetchall()
     # websites without a known careers page: new ones first, then ones whose last search failed long enough ago
     new_sites = con.execute("""SELECT * FROM companies WHERE status='new' OR (status='no_careers' AND next_check<=?)
-                               ORDER BY status='no_careers', """ + _south_sql() + """ DESC, added_at LIMIT ?""",
+                               ORDER BY status='no_careers',
+                               origin IN ('wikidata_large','wikidata','wikidata_south') DESC, """ + _south_sql() + """ DESC,
+                               added_at LIMIT ?""",
                             (now, int(CFG.get("max_new_sites_per_run", 300)))).fetchall()
     return list(tracked), list(new_sites)
 

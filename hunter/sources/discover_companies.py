@@ -440,8 +440,47 @@ def _cc_one(con, name, api, newest, max_pages, deadline):
     return n
 
 
+# ---------------------------------------------------------------- mid and large Indian companies
+FACTS = """CREATE TABLE IF NOT EXISTS company_facts (  -- facts from a public source, shown as the company's size
+  key TEXT PRIMARY KEY, employees INTEGER DEFAULT 0, listed INTEGER DEFAULT 0, source TEXT DEFAULT '')"""
+_WD_LARGE = {
+    # listed on a stock exchange (NSE / BSE / abroad)
+    "listed": """SELECT DISTINCT ?c ?cLabel ?web ?cityLabel WHERE { ?c wdt:P414 ?ex ; wdt:P17 wd:Q668 ; wdt:P856 ?web .
+      FILTER NOT EXISTS { ?c wdt:P576 ?g } OPTIONAL { ?c wdt:P159 ?city }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }""",
+    # 200+ employees
+    "big": """SELECT DISTINCT ?c ?cLabel ?web ?emp ?cityLabel WHERE { ?c wdt:P1128 ?emp ; wdt:P17 wd:Q668 ; wdt:P856 ?web .
+      FILTER(?emp >= 200) FILTER NOT EXISTS { ?c wdt:P576 ?g } OPTIONAL { ?c wdt:P159 ?city }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }""",
+}
+
+
+def from_wikidata_large(con):
+    """Indian companies that are listed on a stock exchange or have 200+ employees (Wikidata), with their size."""
+    con.execute(FACTS)
+    n = 0
+    for kind, q in _WD_LARGE.items():
+        r = requests.get("https://query.wikidata.org/sparql", params={"query": q},
+                         headers={**API_UA, "Accept": "application/sparql-results+json"}, timeout=300)
+        r.raise_for_status()
+        for b in r.json()["results"]["bindings"]:
+            g = lambda k: (b.get(k) or {}).get("value", "")
+            web, dom = g("web"), domain_of(g("web"))
+            if not dom or dom.count(".") > 2 and not dom.endswith((".co.in", ".bank.in", ".net.in", ".org.in")):
+                continue  # language / dealer sub-sites (fr.example.com, dealers.example.com)
+            n += add_site(con, web, g("cLabel"), "wikidata_large", g("cityLabel"), "India")
+            row = con.execute("SELECT key FROM companies WHERE domain=? LIMIT 1", (dom,)).fetchone()
+            if row:
+                emp = int(float(g("emp") or 0))
+                con.execute("""INSERT INTO company_facts(key, employees, listed, source) VALUES(?,?,?, 'Wikidata')
+                               ON CONFLICT(key) DO UPDATE SET employees=MAX(employees, excluded.employees),
+                               listed=MAX(listed, excluded.listed)""", (row[0], emp, 1 if kind == "listed" else 0))
+    con.commit()
+    return n
+
+
 COLLECTORS = {"own_lists": from_own_lists, "yc": from_yc, "wikidata": from_wikidata,
-              "wikidata_south": from_wikidata_south, "github_lists": from_github_lists, "infopark": from_infopark,
+              "wikidata_south": from_wikidata_south, "wikidata_large": from_wikidata_large, "github_lists": from_github_lists, "infopark": from_infopark,
               "ulcyberpark": from_ulcyberpark,
               "technopark": from_technopark, "commoncrawl": from_commoncrawl}
 # Sources that take several runs: they get the run's deadline and count as done only when this meta flag is set.

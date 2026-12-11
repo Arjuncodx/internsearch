@@ -106,6 +106,28 @@ def _bad_name(name):
     return bool(filtering.STAFFING_BRANDS.search(name or "") or filtering.COURSE_COMPANY.search(clean))
 
 
+def company_size(fact, openings_total, verdict_size=""):
+    """('large' | 'mid' | 'small', why) from facts we can show: employees or a stock listing (Wikidata), the size an
+    earlier company check found, or else how many roles it has open everywhere (a hiring-volume hint, said so)."""
+    fact = fact or {}
+    emp = fact.get("employees") or 0
+    if emp >= 1000:
+        return "large", f"{emp:,} employees (Wikidata)"
+    if fact.get("listed"):
+        return "large", "listed on a stock exchange (Wikidata)"
+    if emp >= 200:
+        return "mid", f"{emp:,} employees (Wikidata)"
+    if verdict_size in ("1000+",):
+        return "large", "1000+ employees (company check)"
+    if verdict_size in ("201-1000",):
+        return "mid", "201-1000 employees (company check)"
+    if openings_total >= 100:
+        return "large", f"{openings_total} roles open worldwide"
+    if openings_total >= 20:
+        return "mid", f"{openings_total} roles open worldwide"
+    return "small", f"{openings_total} role{'s' if openings_total != 1 else ''} open" if openings_total else "size unknown"
+
+
 _CACHE = {"at": 0.0, "ver": "", "data": None}
 CACHE_SECONDS = 300
 
@@ -131,6 +153,14 @@ def directory(con):
                                  next_check, last_result, openings, relevant, india, fails FROM companies
                           WHERE status='tracked' AND (openings > 0 OR key IN (SELECT DISTINCT company_key FROM openings
                                                                              WHERE closed_at=''))""").fetchall()
+    # startups have their own page: never repeated here
+    startup_keys = set()
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='startups'").fetchone():
+        startup_keys = {k for (k,) in con.execute("SELECT company_key FROM startups")}
+    rows = [r for r in rows if r["key"] not in startup_keys and not (r["origin"] or "").startswith("startup:")]
+    facts = {}
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='company_facts'").fetchone():
+        facts = {r["key"]: dict(r) for r in con.execute("SELECT * FROM company_facts")}
     names = {r["key"]: r["name"] for r in rows}
     indian_co = {r["key"]: (r["country"] or "").lower() == "india" for r in rows}
     # India only, decided before scoring: roles abroad are never shown, so they are never scored either
@@ -158,6 +188,7 @@ def directory(con):
         if not mine and not (r["openings"] or 0):
             continue
         ms = [sc[o["id"]]["score"] for o in mine]
+        size, size_why = company_size(facts.get(r["key"]), r["openings"] or 0, (v or {}).get("size") or "")
         companies.append({
             "key": r["key"], "name": r["name"] or r["domain"] or r["key"], "domain": r["domain"], "website": r["website"],
             "city": r["city"], "region": _region(r["city"], r["country"], r["india"]), "careers_url": r["careers_url"],
@@ -167,7 +198,9 @@ def directory(con):
             "matches": sum(1 for s in ms if s >= 60), "strong": sum(1 for s in ms if s >= 75), "best": max(ms) if ms else 0,
             "new_week": sum(1 for o in mine if (o.get("first_seen") or "") >= week),
             "verified": v["verdict"] if v else "", "verify_reason": v["reason"] if v else "",
-            "industry": (v or {}).get("industry") or "", "size": (v or {}).get("size") or "",
+            "industry": (v or {}).get("industry") or "", "size": size, "size_why": size_why,
+            "employees": (facts.get(r["key"]) or {}).get("employees") or 0,
+            "listed": bool((facts.get(r["key"]) or {}).get("listed")), "total_openings": r["openings"] or 0,
         })
         for o in mine:
             m = sc[o["id"]]

@@ -15,7 +15,11 @@ const BAND = {
   Low: "bg-slate-100 text-slate-500",
 };
 const PART = { skills: "Skills", role: "Role", experience: "Experience", location: "Location", education: "Education" };
-const SIZE = ["1-10", "11-50", "51-200", "201-1000", "1000+"];
+const SIZE = { large: ["Large", "bg-indigo-50 text-indigo-700 ring-indigo-600/15"], mid: ["Mid-size", "bg-sky-50 text-sky-700 ring-sky-600/15"],
+  small: ["Smaller", "bg-slate-100 text-slate-600 ring-slate-500/10"] };
+const SizeTag = ({ c }) => c.size && SIZE[c.size] ? <span title={`Why: ${c.size_why}`} className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset ${SIZE[c.size][1]}`}>{SIZE[c.size][0]}</span> : null;
+const freshOk = (o) => o.exp_ok && (/fresher|0\s*-|entry|graduate|intern/i.test(`${o.exp} ${o.title} ${o.kind}`));
+const SOUTH = /chennai|coimbatore|madurai|trichy|tiruchirappalli|salem|erode|tiruppur|vellore|hosur|bengaluru|bangalore|mysuru|mysore|mangaluru|mangalore|hubli|hyderabad|secunderabad|visakhapatnam|vijayawada|kochi|cochin|thiruvananthapuram|trivandrum|kozhikode|calicut|thrissur|puducherry|tamil nadu|karnataka|kerala|telangana|andhra/i;
 const REGION = { south: "South India", india: "Rest of India" };
 const BOARD = { page: "their careers page", keka: "Keka", zoho: "Zoho Recruit", zohocom: "Zoho Recruit", freshteam: "Freshteam",
   greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", recruitee: "Recruitee", breezy: "Breezy",
@@ -28,8 +32,13 @@ const ago = (iso) => {
     : new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const isRemote = (o) => o.work_mode === "remote" || /remote|work from home|anywhere/i.test(o.location || "");
-const place = (o) => (isRemote(o) ? "Remote" : (o.location || "Location not given").split(/;|\|/)[0].split(",").slice(0, 2).join(","));
+const place = (o) => {
+  const where = (o.location || "").replace(/\(?(remote|work from home|anywhere)\)?/gi, "").split(/;|\|/)[0].split(",").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", ");
+  return isRemote(o) ? (where ? `${where} · Remote` : "Remote") : (where || "Location not given");
+};
 const live = (o) => o.last_seen && Date.now() - new Date(o.last_seen) < 3 * 864e5;
+const CITY_ALIAS = { bangalore: "Bengaluru", bombay: "Mumbai", madras: "Chennai", gurgaon: "Gurugram", cochin: "Kochi", trivandrum: "Thiruvananthapuram", calicut: "Kozhikode" };
+const cityOf = (c) => { const x = (c.city || "").split(",")[0].trim(); return CITY_ALIAS[x.toLowerCase()] || x; };
 const hue = (n) => [...(n || "?")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
 
 export function CoMark({ name, size = "h-10 w-10 text-[13px]" }) {
@@ -166,7 +175,7 @@ function CompanyView({ c, ops, closed, coOf, api, act, opened, onBack, pane }) {
     .sort((a, b) => b.score + fresh(b) - (a.score + fresh(a)));
   const facts = [
     c.city && [MapPin, c.city],
-    c.industry && [Globe, c.industry + (c.size ? ` · ${c.size} people (estimate)` : "")],
+    c.industry && [Globe, c.industry],
   ].filter(Boolean);
   return (
     <div className="fade">
@@ -177,7 +186,9 @@ function CompanyView({ c, ops, closed, coOf, api, act, opened, onBack, pane }) {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className={`${pane ? "text-[20px]" : "text-[26px]"} font-semibold tracking-tight text-slate-900`}>{c.name}</h1>
             {c.verified === "employer" && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-700"><ShieldCheck className="h-3.5 w-3.5" /> Real employer</span>}
+            <SizeTag c={c} />
           </div>
+          {c.size_why && <div className="mt-0.5 text-[12.5px] text-slate-500">Size: {c.size_why}</div>}
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-slate-500">
             {facts.map(([I, t], i) => <span key={i} className="inline-flex items-center gap-1"><I className="h-3.5 w-3.5" />{t}</span>)}
             <span>Hiring on {BOARD[c.board] || "their careers page"} · checked {ago(c.last_checked)}</span>
@@ -226,7 +237,7 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
   const [tab, setTab] = useState(() => { const t = initialTab || sessionStorage.getItem("is_co_tab") || "companies"; return t === "foryou" ? "companies" : t; });
   const [sel, setSel] = useState(null);   // full-page company (phones, and "All roles at X")
   const [pick, setPick] = useState(null); // company in the right pane (wide screens)
-  const [f, setF] = useState({ q: "", region: "", size: "", industry: "", city: "", all: false, sort: "matches" });
+  const [f, setF] = useState({ q: "", size: "", industry: "", city: "", all: false, fresh: false, freshers: false, south: false, sort: "matches" });
   const [show, setShow] = useState(36);
   const closePick = useCallback(() => setPick(null), []);
   const [of, setOf] = useState({ q: "", min: 60, region: "", kind: "", fresh: false });
@@ -252,10 +263,17 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
   const ops = d?.openings || [];
   const week = Date.now() - 7 * 864e5;
   const regionOf = (o) => (isRemote(o) ? "remote" : coOf[o.company_key]?.region || "other");
-  const companies = (d?.companies || []).filter((c) => (!f.q || `${c.name} ${c.domain} ${c.city} ${c.industry}`.toLowerCase().includes(f.q.toLowerCase()))
-    && (!f.region || c.region === f.region) && (!f.size || c.size === f.size) && (!f.industry || c.industry === f.industry)
-    && (!f.city || (c.city || "").split(",")[0].trim() === f.city) && (f.all || c.matches > 0))
+  const sizeRank = { large: 2, mid: 1, small: 0 };
+  const fresherN = (c) => (byCo[c.key] || []).filter((o) => o.score >= 60 && freshOk(o)).length;
+  const isSouth = (c) => c.region === "south" || SOUTH.test(c.city || "") || (byCo[c.key] || []).some((o) => o.score >= 60 && SOUTH.test(o.location || ""));
+  const qq = f.q.trim().toLowerCase();
+  // the same filters, without size: the size tabs count what the other filters leave
+  const pre = (d?.companies || []).filter((c) => (!qq || `${c.name} ${c.domain} ${c.city} ${c.industry} ${(byCo[c.key] || []).map((o) => o.title).join(" ")}`.toLowerCase().includes(qq))
+    && (!f.industry || c.industry === f.industry) && (!f.city || cityOf(c) === f.city) && (f.all || c.matches > 0)
+    && (!f.fresh || c.new_week > 0) && (!f.freshers || fresherN(c) > 0) && (!f.south || isSouth(c)));
+  const companies = pre.filter((c) => !f.size || c.size === f.size)
     .sort({ matches: (a, b) => b.strong - a.strong || b.matches - a.matches || b.best - a.best, openings: (a, b) => b.openings - a.openings,
+      size: (a, b) => sizeRank[b.size] - sizeRank[a.size] || (b.employees || 0) - (a.employees || 0) || b.total_openings - a.total_openings,
       fresh: (a, b) => b.new_week - a.new_week, checked: (a, b) => (b.last_checked || "").localeCompare(a.last_checked || ""),
       name: (a, b) => a.name.localeCompare(b.name) }[f.sort]);
   const roles = ops.filter((o) => o.score >= of.min && (!of.q || `${o.title} ${coOf[o.company_key]?.name} ${o.location} ${o.department} ${o.matched.join(" ")}`.toLowerCase().includes(of.q.toLowerCase()))
@@ -265,9 +283,11 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
 
   const cur = pick ? coOf[pick] : null;
   const countBy = (get) => { const m = {}; (d?.companies || []).filter((c) => f.all || c.matches > 0).forEach((c) => { const k = get(c); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, label: k, n })); };
-  const cityBars = countBy((c) => (c.city || "").split(",")[0].trim());
+  const cityBars = countBy(cityOf);
   const industryBars = countBy((c) => c.industry);
-  const TABS = [["companies", "Companies", (d?.companies || []).filter((c) => c.matches > 0).length],
+  const sizeBars = ["large", "mid", "small"].map((k) => ({ k, label: SIZE[k][0], n: pre.filter((c) => c.size === k).length }));
+  const forYou = (d?.companies || []).filter((c) => c.matches > 0);
+  const TABS = [["companies", "Companies", forYou.length],
     ["roles", "All roles", matching], ["careers", "Careers-page jobs", null]];
 
   return (
@@ -275,15 +295,18 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">Companies</h1>
-          <p className="mt-1 text-[14px] text-slate-500">
-            {d ? <>{d.companies.length.toLocaleString("en-IN")} companies hiring on their own sites · {matching} roles match your resume</> : "Loading…"}
+          <p className="mt-1 max-w-2xl text-[14px] text-slate-500">
+            Established companies (mid-size and large) whose own job boards and careers pages are checked every few hours. Only roles in India.
+            Startups are on the <button onClick={() => go && go("startups")} className="underline decoration-slate-300 underline-offset-2 hover:text-slate-900">Startups</button> page, never repeated here.
           </p>
+          {prof && <button onClick={() => go && go("profile")} className="mt-1 text-[12.5px] text-slate-400 hover:text-slate-800">Matching against {(prof.skills_canonical || []).length} skills · {prof.level} · <span className="underline underline-offset-2">edit</span></button>}
         </div>
-        {prof && (
-          <button onClick={() => go && go("profile")} className="text-left text-[13px] text-slate-500 hover:text-slate-900 sm:text-right">
-            Matching against <b className="font-medium text-slate-700">{(prof.skills_canonical || []).length} skills</b> · {prof.level}<br />
-            <span className="underline decoration-slate-300 underline-offset-2">Edit resume profile</span>
-          </button>
+        {d && (
+          <div className="flex gap-6 text-right">
+            {[[d.companies.length, "hiring in India"], [d.companies.filter((c) => c.size !== "small").length, "mid & large"], [forYou.length, "have a role for you"], [matching, "roles for you"]].map(([n, l]) => (
+              <div key={l}><div className="text-[20px] font-semibold tabular-nums text-slate-900">{n.toLocaleString("en-IN")}</div><div className="text-[12px] text-slate-500">{l}</div></div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -301,9 +324,9 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
         <div className="mt-5">
           {/* charts: a click filters the list */}
           <div className="grid gap-3 md:grid-cols-3">
+            <Bars title="Size (click one)" items={sizeBars} active={f.size} onPick={(k) => setF({ ...f, size: k })}
+              note="Size comes from Wikidata (employees, stock listing) or, when unknown, how many roles they have open." />
             <Bars title="Cities (click one)" items={cityBars} active={f.city} onPick={(k) => setF({ ...f, city: k })} max={7} />
-            <Bars title="Industries (click one)" items={industryBars} active={f.industry} onPick={(k) => setF({ ...f, industry: k })} max={7}
-              note={!industryBars.length ? "Shown once companies are checked." : null} />
             <Funnel steps={[
               { label: "Companies hiring on their own site", n: d.companies.length, onClick: () => setF({ ...f, all: true }) },
               { label: "…with a role matching you 60%+", n: d.companies.filter((c) => c.matches > 0).length, tone: "bg-slate-500", onClick: () => setF({ ...f, all: false }) },
@@ -311,15 +334,22 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
               { label: "…new roles this week", n: d.companies.filter((c) => c.new_week > 0).length, tone: "bg-sky-600", onClick: () => setF({ ...f, sort: "fresh" }) },
             ]} />
           </div>
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            <SearchBox v={f.q} set={(v) => setF({ ...f, q: v })} ph="Search companies, cities, industries" />
-            <Select v={f.region} set={(v) => setF({ ...f, region: v })} opts={[["", "Anywhere in India"], ...Object.entries(REGION)]} />
-            <Select v={f.size} set={(v) => setF({ ...f, size: v })} opts={[["", "Any size"], ...SIZE.map((s) => [s, `${s} people`])]} />
-            <Select v={f.sort} set={(v) => setF({ ...f, sort: v })} opts={[["matches", "Best for you"], ["fresh", "Newest roles"], ["openings", "Most roles"], ["checked", "Recently checked"], ["name", "A–Z"]]} />
+          <div className="no-bar mt-5 flex gap-1 overflow-x-auto border-b border-slate-200">
+            {[["", "All sizes", pre.length], ...["large", "mid", "small"].map((k) => [k, SIZE[k][0], pre.filter((c) => c.size === k).length])].map(([k, l, n]) => (
+              <button key={k || "all"} onClick={() => setF({ ...f, size: k })} className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 text-[14px] font-medium transition ${f.size === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+                {l}<span className="ml-1.5 tabular-nums text-slate-400">{n}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <SearchBox v={f.q} set={(v) => setF({ ...f, q: v })} ph="Search a company, city or role (e.g. data analyst)" />
+            <Select v={f.sort} set={(v) => setF({ ...f, sort: v })} opts={[["matches", "Best for you"], ["fresh", "Newest roles"], ["size", "Biggest first"], ["openings", "Most roles"], ["checked", "Recently checked"], ["name", "A–Z"]]} />
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[13px]">
-            <label className="flex cursor-pointer items-center gap-2 text-slate-600"><input type="checkbox" className="check" checked={f.all} onChange={(e) => setF({ ...f, all: e.target.checked })} /> Also companies with no role for me ({d.companies.length.toLocaleString("en-IN")} in all)</label>
-            {(f.city || f.industry || f.q || f.region || f.size) && <button onClick={() => setF({ ...f, city: "", industry: "", q: "", region: "", size: "" })} className="btn-link">Clear filters</button>}
+            {[["freshers", "Freshers / interns welcome"], ["fresh", "New roles this week"], ["south", "South India"], ["all", "Also ones with no role for me"]].map(([k, l]) => (
+              <button key={k} onClick={() => setF({ ...f, [k]: !f[k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${f[k] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"}`}>{f[k] && <Check className="h-3.5 w-3.5" />}{l}</button>
+            ))}
+            {(f.city || f.industry || f.q || f.size || f.fresh || f.freshers || f.south || f.all) && <button onClick={() => setF({ ...f, city: "", industry: "", q: "", size: "", fresh: false, freshers: false, south: false, all: false })} className="btn-link">Clear</button>}
             <span className="ml-auto text-slate-500">{companies.length.toLocaleString("en-IN")} companies</span>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -330,8 +360,8 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
                   <div className="flex items-start gap-3">
                     <CoMark name={c.name} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold text-slate-900">{c.name}</span>{c.verified === "employer" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" title="Checked: a real employer" />}</div>
-                      <div className="truncate text-[12.5px] text-slate-500">{[c.city || REGION[c.region], c.industry].filter(Boolean).join(" · ") || "India"}</div>
+                      <div className="flex items-center gap-1.5"><span className="truncate text-[15px] font-semibold text-slate-900">{c.name}</span>{c.verified === "employer" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" title="Checked: a real employer" />}<span className="ml-auto"><SizeTag c={c} /></span></div>
+                      <div className="truncate text-[12.5px] text-slate-500">{[c.city || REGION[c.region], c.industry, c.size !== "small" && c.size_why].filter(Boolean).join(" · ") || "India"}</div>
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-[12px]">
@@ -340,6 +370,8 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
                     <div><div className={`font-semibold tabular-nums ${c.new_week ? "text-sky-700" : "text-slate-300"}`}>{c.new_week || "—"}</div><div className="text-slate-500">new this week</div></div>
                   </div>
                   {top && top.score >= 60 && <div className="mt-2.5 truncate rounded-lg bg-emerald-50/70 px-2.5 py-1.5 text-[12px] text-emerald-800"><b className="tabular-nums">{top.score}%</b> · {top.title}</div>}
+                  {fresherN(c) > 0 && <div className="mt-1.5 text-[12px] text-slate-500">{fresherN(c)} role{fresherN(c) > 1 ? "s" : ""} open to freshers / interns</div>}
+                  <div className="mt-auto pt-2.5 text-[12px] font-medium text-slate-400 transition group-hover:text-slate-900">See all roles →</div>
                 </button>
               );
             })}

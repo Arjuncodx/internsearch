@@ -88,3 +88,13 @@ def test_course_catalogue_site_records_nothing():
     openings.record(con, "greenhouse:real", "Real", [{"id": "4", "title": "University Recruiting Coordinator"},
                                                       {"id": "5", "title": "Software Engineer"}])
     assert con.execute("SELECT COUNT(*) FROM openings WHERE company_key='greenhouse:real'").fetchone()[0] >= 1
+
+
+def test_company_size_says_why():
+    from hunter.intel import company_size
+    assert company_size({"employees": 5000}, 3)[0] == "large"
+    assert company_size({"listed": 1}, 0) == ("large", "listed on a stock exchange (Wikidata)")
+    assert company_size({"employees": 300}, 0)[0] == "mid"
+    assert company_size(None, 150) == ("large", "150 roles open worldwide")
+    assert company_size(None, 25)[0] == "mid"
+    assert company_size(None, 3) == ("small", "3 roles open")

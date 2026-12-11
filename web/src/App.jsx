@@ -893,6 +893,11 @@ export default function App() {
             names.push(`${r.title} at ${r.company}`);
           }
           done.push(it.key);
+        } else if (!STATIC) {  // a role from the Companies / Startups pages: the app matches it to the company
+          const x = await api.post("/api/applied", { id: it.job?.id || "", url: it.url, title: `${it.job?.title || ""} ${it.title || ""}`,
+            company: it.job?.company || "", how: "extension" }).catch(() => null);
+          if (x?.match) { names.push(`${x.match.title} at ${x.match.company}`); done.push(it.key); }
+          else if (Date.now() - it.at > 7 * 86400e3) done.push(it.key);
         } else if (Date.now() - it.at > 7 * 86400e3) done.push(it.key);  // a job InternSearch never listed
       }
       if (done.length) postExt({ type: "applied-ack", keys: done });
@@ -958,7 +963,7 @@ export default function App() {
       </header>
       <main className="min-h-[70vh] px-4 py-6 md:px-6 md:py-8">
         {page === "startups" && <Startups api={api} isStatic={STATIC} toast={toast} P={P} />}
-        {(page === "companies" || page === "careers") && <Companies api={api} act={act} opened={opened} go={go} initialTab={page === "careers" ? "careers" : null}
+        {(page === "companies" || page === "careers") && <Companies api={api} act={act} opened={opened} go={go} isStatic={STATIC} toast={toast} initialTab={page === "careers" ? "careers" : null}
           careers={<CareersBoard jobs={jobs} openJob={setJob} api={api} act={act} opened={opened} />} />}
         <div className="mx-auto max-w-5xl md:px-2">
           {page === "home" && <Home jobs={jobs} ov={ov} stats={stats} P={P} act={act} go={go} opened={opened} pending={pending} />}

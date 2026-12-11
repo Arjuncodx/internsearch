@@ -161,6 +161,8 @@ def directory(con):
     facts = {}
     if con.execute("SELECT 1 FROM sqlite_master WHERE name='company_facts'").fetchone():
         facts = {r["key"]: dict(r) for r in con.execute("SELECT * FROM company_facts")}
+    from . import applied as _applied
+    done = _applied.by_company(con)
     names = {r["key"]: r["name"] for r in rows}
     indian_co = {r["key"]: (r["country"] or "").lower() == "india" for r in rows}
     # India only, decided before scoring: roles abroad are never shown, so they are never scored either
@@ -201,6 +203,7 @@ def directory(con):
             "industry": (v or {}).get("industry") or "", "size": size, "size_why": size_why,
             "employees": (facts.get(r["key"]) or {}).get("employees") or 0,
             "listed": bool((facts.get(r["key"]) or {}).get("listed")), "total_openings": r["openings"] or 0,
+            "applied": done.get(r["key"]),
         })
         for o in mine:
             m = sc[o["id"]]

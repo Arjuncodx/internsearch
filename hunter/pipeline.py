@@ -679,7 +679,17 @@ def detect_applied(con, limit=15):
     open_jobs = [dict(r) for r in con.execute(
         "SELECT id, company, title, url, domain FROM jobs WHERE coalesce(user_status,'') NOT IN ('applied','hidden','interview') "
         "AND status NOT IN ('sent','replied') AND found_at >= date('now','-90 day')")]
-    if not open_jobs:
+    # roles on the Companies / Startups pages (openings the careers crawler keeps) count too: index their companies
+    # by name words, so an email only gets the roles of the companies it names
+    from . import applied as _applied
+    _applied.setup(con)
+    done_roles = {r[0] for r in con.execute("SELECT opening_id FROM applications WHERE opening_id!=''")}
+    co_words = {}
+    for r in con.execute("SELECT DISTINCT company_key, company FROM openings WHERE closed_at=''"):
+        w = _tok(r["company"])
+        if w:
+            co_words[r["company_key"]] = (w, r["company"])
+    if not open_jobs and not co_words:
         return 0
     n = asked = 0
     for acc in _usable_accounts()[:1] or CONFIG["accounts"][:1]:
@@ -699,6 +709,14 @@ def detect_applied(con, limit=15):
                              + (5 if j.get("domain") and j["domain"] in dom else 0), j) for j in open_jobs),
                            key=lambda x: -x[0])
             cands = [j for s, j in cands if s >= 3][:12]
+            named = [k for k, (w, _) in co_words.items() if w <= words][:4]
+            for key in named:
+                rows = [dict(r) for r in con.execute(
+                    "SELECT id, company, title, url, company_key FROM openings WHERE company_key=? AND closed_at=''", (key,))]
+                rows = sorted((r for r in rows if r["id"] not in done_roles),
+                              key=lambda r: -len(_tok(r["title"]) & words))[:8]
+                cands += [{**r, "opening": True} for r in rows]
+            cands = cands[:20]
             if not cands:
                 meta_set(con, "confirm:" + m["key"], "no job")
                 continue
@@ -722,6 +740,9 @@ JOBS:
             k = res.get("job") if isinstance(res.get("job"), int) else 0
             if res.get("confirmation") and 1 <= k <= len(cands):
                 j = cands[k - 1]
+                if j.get("opening"):
+                    _applied.record(con, j["company_key"], j["company"], j["id"], j["title"], j["url"], "email")
+                    done_roles.add(j["id"])
                 con.execute("UPDATE jobs SET user_status='applied' WHERE id=?", (j["id"],))
                 event(con, "applied", f"Applied (found the confirmation email from {m['from']}): {j['company']} - {j['title']}", j["id"])
                 open_jobs = [x for x in open_jobs if x["id"] != j["id"]]
@@ -1034,6 +1055,11 @@ def run_cycle(con, force_report=False, sources=None):
         detect_applied(con)
     except Exception as e:
         log.warning("applied check failed: %s", e)
+    try:  # emails you sent to startups' addresses: they move to the Applied list
+        from . import applied as _applied
+        _applied.detect_startup_emails(con)
+    except Exception as e:
+        log.warning("startup sent check failed: %s", e)
     text = daily_report(con, force=force_report)
     mins = (now_ist() - started).total_seconds() / 60
     event(con, "run", f"Run finished in {mins:.0f} min: {new} new jobs passed the filter"

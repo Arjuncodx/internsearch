@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bars, Funnel, Modal } from "./ui.jsx";
+import { marks } from "./store.js";
 import {
-  ArrowLeft, ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, FileUp, Globe, MapPin, Plus, Search, ShieldCheck, X,
+  ArrowLeft, ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, FileUp, Globe, MapPin, Plus, Search, ShieldCheck, Undo2, X,
 } from "lucide-react";
 
 // ================================================================ Companies
@@ -114,7 +115,8 @@ function RoleRow({ o, co, api, open, onToggle, act, opened, showCompany, onCompa
             <span>{ago(o.first_seen)}</span>
             {!o.exp_ok && <><span className="text-slate-300">·</span><span className="text-rose-600">{o.exp}</span></>}
             {o.exp_ok && fresher && <><span className="text-slate-300">·</span><span className="text-emerald-700">freshers welcome</span></>}
-            {opened && <><span className="text-slate-300">·</span><span className="text-amber-700">opened, not applied</span></>}
+            {act.isApplied?.(o.id) ? <><span className="text-slate-300">·</span><span className="inline-flex items-center gap-1 font-medium text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />applied</span></>
+              : opened && <><span className="text-slate-300">·</span><span className="text-amber-700">opened, not applied</span></>}
           </div>
           {(o.matched.length > 0 || o.missing.length > 0) && (
             <div className="mt-2 hidden flex-wrap gap-1 sm:flex">
@@ -134,7 +136,10 @@ function RoleRow({ o, co, api, open, onToggle, act, opened, showCompany, onCompa
             {d && <p className="line-clamp-[9] whitespace-pre-line text-[13.5px] leading-relaxed text-slate-600">{d.description || "The full description is on their site (Apply opens it)."}</p>}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button onClick={() => act.apply({ id: o.id, url: o.url, title: o.title, company: co?.name })} className="btn-dark">Apply on their site <ArrowUpRight className="h-4 w-4" /></button>
-              {opened && act.applied && <button onClick={() => act.applied(o)} className="btn-ghost"><Check className="h-4 w-4" /> I applied</button>}
+              {act.isApplied ? (act.isApplied(o.id)
+                ? <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Applied</span>
+                : <button onClick={() => act.applied(o)} className="btn-ghost"><Check className="h-4 w-4" /> I applied</button>)
+                : opened && act.applied && <button onClick={() => act.applied(o)} className="btn-ghost"><Check className="h-4 w-4" /> I applied</button>}
               {showCompany && onCompany && <button onClick={() => onCompany(o.company_key)} className="btn-link">All roles at {co?.name}</button>}
             </div>
             <p className="mt-3 text-[12px] text-slate-400">
@@ -231,7 +236,7 @@ const Select = ({ v, set, opts }) => (
 );
 
 // ---------------------------------------------------------------- the page
-export default function Companies({ api, act, opened = {}, go, initialTab, careers }) {
+export default function Companies({ api, act: act0, opened = {}, go, initialTab, careers, isStatic, toast }) {
   const [d, setD] = useState(null);
   const [prof, setProf] = useState(null);
   const [tab, setTab] = useState(() => { const t = initialTab || sessionStorage.getItem("is_co_tab") || "companies"; return t === "foryou" ? "companies" : t; });
@@ -240,6 +245,9 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
   const [f, setF] = useState({ q: "", size: "", industry: "", city: "", all: false, fresh: false, freshers: false, south: false, sort: "matches" });
   const [show, setShow] = useState(36);
   const closePick = useCallback(() => setPick(null), []);
+  // roles you applied to in this browser (shown at once, and on the GitHub site where the app can't be told)
+  const [mine, setMine] = useState(() => new Set(Object.entries(marks.all()).filter(([, x]) => x.what === "applied").map(([k]) => k)));
+  const [undone, setUndone] = useState(() => new Set());
   const [of, setOf] = useState({ q: "", min: 60, region: "", kind: "", fresh: false });
   useEffect(() => {
     api.get("/api/directory").then(setD).catch(() => setD({ companies: [], openings: [], closed: [] }));
@@ -254,6 +262,27 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
     (d?.openings || []).forEach((o) => { (m[o.company_key] = m[o.company_key] || []).push(o); });
     return m;
   }, [d]);
+  const reloadDir = () => api.get("/api/directory").then(setD).catch(() => {});
+  const act = {
+    ...act0,
+    isApplied: (id) => mine.has(id),
+    applied: (o) => {
+      const co = coOf[o.company_key];
+      setMine(new Set([...mine, o.id]));
+      setUndone((u) => { const n = new Set(u); n.delete(o.company_key); return n; });
+      marks.set(o.id, "applied", "", {});
+      if (!isStatic) api.post("/api/applied", { id: o.id, url: o.url, title: o.title, company: co?.name, company_key: o.company_key, how: "manual" }).then(reloadDir).catch(() => {});
+      toast && toast(`Marked applied. ${co?.name || "This company"} moves to your Applied list.`);
+    },
+  };
+  const undoCo = (c) => {
+    const ids = (byCo[c.key] || []).map((o) => o.id);
+    setMine(new Set([...mine].filter((x) => !ids.includes(x))));
+    setUndone(new Set([...undone, c.key]));
+    const m = marks.all(); ids.forEach((x) => { if (m[x]?.what === "applied") delete m[x]; }); localStorage.setItem("is_marks", JSON.stringify(m));
+    if (!isStatic) api.post("/api/applied", { undo: true, company_key: c.key }).then(reloadDir).catch(() => {});
+  };
+  const appliedCo = (c) => (!!c.applied && !undone.has(c.key)) || (byCo[c.key] || []).some((o) => mine.has(o.id));
   const industries = useMemo(() => [...new Set((d?.companies || []).map((c) => c.industry).filter(Boolean))].sort(), [d]);
 
   if (sel && coOf[sel]) {
@@ -268,7 +297,9 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
   const isSouth = (c) => c.region === "south" || SOUTH.test(c.city || "") || (byCo[c.key] || []).some((o) => o.score >= 60 && SOUTH.test(o.location || ""));
   const qq = f.q.trim().toLowerCase();
   // the same filters, without size: the size tabs count what the other filters leave
-  const pre = (d?.companies || []).filter((c) => (!qq || `${c.name} ${c.domain} ${c.city} ${c.industry} ${(byCo[c.key] || []).map((o) => o.title).join(" ")}`.toLowerCase().includes(qq))
+  const notApplied = (d?.companies || []).filter((c) => !appliedCo(c));
+  const appliedList = (d?.companies || []).filter(appliedCo).sort((a, b) => ((b.applied?.at || "") > (a.applied?.at || "") ? 1 : -1));
+  const pre = notApplied.filter((c) => (!qq || `${c.name} ${c.domain} ${c.city} ${c.industry} ${(byCo[c.key] || []).map((o) => o.title).join(" ")}`.toLowerCase().includes(qq))
     && (!f.industry || c.industry === f.industry) && (!f.city || cityOf(c) === f.city) && (f.all || c.matches > 0)
     && (!f.fresh || c.new_week > 0) && (!f.freshers || fresherN(c) > 0) && (!f.south || isSouth(c)));
   const companies = pre.filter((c) => !f.size || c.size === f.size)
@@ -276,19 +307,19 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
       size: (a, b) => sizeRank[b.size] - sizeRank[a.size] || (b.employees || 0) - (a.employees || 0) || b.total_openings - a.total_openings,
       fresh: (a, b) => b.new_week - a.new_week, checked: (a, b) => (b.last_checked || "").localeCompare(a.last_checked || ""),
       name: (a, b) => a.name.localeCompare(b.name) }[f.sort]);
-  const roles = ops.filter((o) => o.score >= of.min && (!of.q || `${o.title} ${coOf[o.company_key]?.name} ${o.location} ${o.department} ${o.matched.join(" ")}`.toLowerCase().includes(of.q.toLowerCase()))
+  const roles = ops.filter((o) => !appliedCo(coOf[o.company_key] || {}) && o.score >= of.min && (!of.q || `${o.title} ${coOf[o.company_key]?.name} ${o.location} ${o.department} ${o.matched.join(" ")}`.toLowerCase().includes(of.q.toLowerCase()))
     && (!of.region || regionOf(o) === of.region) && (!of.kind || o.kind === of.kind) && (!of.fresh || new Date(o.first_seen) > week))
     .sort((a, b) => b.score - a.score);
-  const matching = ops.filter((o) => o.score >= 60).length;
+  const matching = ops.filter((o) => o.score >= 60 && !appliedCo(coOf[o.company_key] || {})).length;
 
   const cur = pick ? coOf[pick] : null;
-  const countBy = (get) => { const m = {}; (d?.companies || []).filter((c) => f.all || c.matches > 0).forEach((c) => { const k = get(c); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, label: k, n })); };
+  const countBy = (get) => { const m = {}; notApplied.filter((c) => f.all || c.matches > 0).forEach((c) => { const k = get(c); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, label: k, n })); };
   const cityBars = countBy(cityOf);
   const industryBars = countBy((c) => c.industry);
   const sizeBars = ["large", "mid", "small"].map((k) => ({ k, label: SIZE[k][0], n: pre.filter((c) => c.size === k).length }));
-  const forYou = (d?.companies || []).filter((c) => c.matches > 0);
+  const forYou = notApplied.filter((c) => c.matches > 0);
   const TABS = [["companies", "Companies", forYou.length],
-    ["roles", "All roles", matching], ["careers", "Careers-page jobs", null]];
+    ["roles", "All roles", matching], ["applied", "Applied", appliedList.length], ["careers", "Careers-page jobs", null]];
 
   return (
     <div className="mx-auto max-w-[1240px]">
@@ -303,7 +334,7 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
         </div>
         {d && (
           <div className="flex gap-6 text-right">
-            {[[d.companies.length, "hiring in India"], [d.companies.filter((c) => c.size !== "small").length, "mid & large"], [forYou.length, "have a role for you"], [matching, "roles for you"]].map(([n, l]) => (
+            {[[notApplied.length, "not applied yet"], [notApplied.filter((c) => c.size !== "small").length, "mid & large"], [forYou.length, "have a role for you"], [appliedList.length, "applied"]].map(([n, l]) => (
               <div key={l}><div className="text-[20px] font-semibold tabular-nums text-slate-900">{n.toLocaleString("en-IN")}</div><div className="text-[12px] text-slate-500">{l}</div></div>
             ))}
           </div>
@@ -328,10 +359,10 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
               note="Size comes from Wikidata (employees, stock listing) or, when unknown, how many roles they have open." />
             <Bars title="Cities (click one)" items={cityBars} active={f.city} onPick={(k) => setF({ ...f, city: k })} max={7} />
             <Funnel steps={[
-              { label: "Companies hiring on their own site", n: d.companies.length, onClick: () => setF({ ...f, all: true }) },
-              { label: "…with a role matching you 60%+", n: d.companies.filter((c) => c.matches > 0).length, tone: "bg-slate-500", onClick: () => setF({ ...f, all: false }) },
-              { label: "…with a 75%+ role", n: d.companies.filter((c) => c.strong > 0).length, tone: "bg-emerald-600", onClick: () => setF({ ...f, all: false, sort: "matches" }) },
-              { label: "…new roles this week", n: d.companies.filter((c) => c.new_week > 0).length, tone: "bg-sky-600", onClick: () => setF({ ...f, sort: "fresh" }) },
+              { label: "Companies not applied to yet", n: notApplied.length, onClick: () => setF({ ...f, all: true }) },
+              { label: "…with a role matching you 60%+", n: forYou.length, tone: "bg-slate-500", onClick: () => setF({ ...f, all: false }) },
+              { label: "…with a 75%+ role", n: notApplied.filter((c) => c.strong > 0).length, tone: "bg-emerald-600", onClick: () => setF({ ...f, all: false, sort: "matches" }) },
+              { label: "…new roles this week", n: notApplied.filter((c) => c.new_week > 0).length, tone: "bg-sky-600", onClick: () => setF({ ...f, sort: "fresh" }) },
             ]} />
           </div>
           <div className="no-bar mt-5 flex gap-1 overflow-x-auto border-b border-slate-200">
@@ -378,6 +409,33 @@ export default function Companies({ api, act, opened = {}, go, initialTab, caree
             {!companies.length && <div className="col-span-full rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-[14px] text-slate-500">No companies match these filters.</div>}
           </div>
           {companies.length > show && <button onClick={() => setShow(show + 36)} className="btn-ghost mx-auto mt-5 flex">Show more ({(companies.length - show).toLocaleString("en-IN")} left)</button>}
+        </div>
+      )}
+
+      {d && tab === "applied" && (
+        <div className="mt-6">
+          <p className="text-[13.5px] text-slate-500">Companies you applied to or emailed. They are kept out of the other lists so only new companies show there.
+            Applications are noticed by themselves: the Autofill extension sees their site confirm, a confirmation email arrives, or Gmail shows you emailed them. You can also press "I applied" on any role.</p>
+          <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {appliedList.map((c) => {
+              const ap = c.applied || { roles: [] };
+              const local = (byCo[c.key] || []).filter((o) => mine.has(o.id)).map((o) => ({ title: o.title, how: "you marked it applied" }));
+              const rs = [...(ap.roles || []), ...local.filter((x) => !(ap.roles || []).some((y) => y.title === x.title))];
+              return (
+                <div key={c.key} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3.5 last:border-0">
+                  <CoMark name={c.name} />
+                  <button onClick={() => setPick(c.key)} className="min-w-0 flex-1 text-left">
+                    <div className="flex items-center gap-2"><span className="truncate text-[15px] font-semibold text-slate-900 hover:underline">{c.name}</span><SizeTag c={c} /></div>
+                    <div className="mt-0.5 text-[13px] text-slate-500">{rs.length ? rs.map((x) => x.title).filter(Boolean).join(", ") || "Applied" : "Applied"}</div>
+                    <div className="mt-0.5 text-[12px] text-slate-400">{ap.at ? `${ago(ap.at)} · ` : ""}{ap.how || rs[0]?.how || "you marked it applied"}{c.matches ? ` · ${c.matches} other role${c.matches > 1 ? "s" : ""} match you` : ""}</div>
+                  </button>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[12px] font-medium text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Applied</span>
+                  <button onClick={() => undoCo(c)} title="Not applied: move it back to the lists" className="text-slate-400 hover:text-slate-800"><Undo2 className="h-4 w-4" /></button>
+                </div>
+              );
+            })}
+            {!appliedList.length && <div className="px-6 py-12 text-center text-[14px] text-slate-500">Nothing yet. When you apply to a company it moves here by itself, and the other lists show only companies you haven't approached.</div>}
+          </div>
         </div>
       )}
 

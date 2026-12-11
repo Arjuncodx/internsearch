@@ -5,6 +5,7 @@ careers-page jobs already in the jobs table (so the directory works before the c
 Match scores (matching.py) are cached per opening and recomputed when your profile changes.
 Companies judged course sellers, certificate-internship providers or staffing agencies (company_check) never appear."""
 import json
+import re
 from datetime import datetime, timedelta
 
 from . import candidate, company_check, filtering, matching, openings
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 JOB_OPEN = ("new", "scored", "queued", "ready", "manual", "approval", "needs_info")
 BAD = ("course_seller", "certificate_internship", "staffing_agency")
 NOTIFY_MIN = 75   # Strong or Excellent
+FOCUS_MIN = 45    # below this a role is not your kind of work (its title is another field): never listed
 
 
 def setup(con):
@@ -128,6 +130,35 @@ def company_size(fact, openings_total, verdict_size=""):
     return "small", f"{openings_total} role{'s' if openings_total != 1 else ''} open" if openings_total else "size unknown"
 
 
+_OTHER_FIELD = re.compile(
+    r"\b(?:mechanical|civil|electrical|chemical|production|quality|mining|metallurg\w*|automobile|textile|biotech\w*|pharma\w*|"
+    r"nurs\w*|medical|clinical|lab(?:oratory)? technician|ward|sales|marketing|talent|recruit\w*|human resources|hr|"
+    r"finance|accounts?|accounting|audit|tax|teacher|faculty|legal|compliance|customer (?:support|service)|"
+    r"operations? (?:associate|executive)|service operations?|content writ\w*|copywrit\w*|graphic|videograph\w*|"
+    r"installer|technician|food technology|founders?'? office|professor|lecturer|electronics|equipment|semicon\w*|data entry|market research|affiliate|proposal)\b", re.I)
+
+
+def clean_title(t):
+    """'&amp;' -> '&', and the broken dash some sites send ('â€”' read wrongly) -> ' - '."""
+    import html as _h
+    t = _h.unescape(t or "")
+    t = re.sub(r"\s*(?:�[-]*|â€[“”™]|[–—])\s*", " - ", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" -")
+
+
+def in_focus(m, title=""):
+    """Your kind of work: the TITLE names a field you want or a close relative (AI / ML / data / software, and
+    DevOps / QA / frontend next to software), it is not another field's title (mechanical, sales, HR, nursing...),
+    and it scores at least FOCUS_MIN."""
+    if m["score"] < FOCUS_MIN or (title and _OTHER_FIELD.search(title)):
+        return False
+    fam = matching.families(title) if title else []
+    if title and not fam:
+        return False
+    want = set(candidate.load().get("role_families") or [])
+    return (not fam or fam[0] in want or bool(want & matching.RELATED.get(fam[0], set()))) and m["parts"]["role"][0] >= 15
+
+
 _CACHE = {"at": 0.0, "ver": "", "data": None}
 CACHE_SECONDS = 300
 
@@ -166,11 +197,16 @@ def directory(con):
     names = {r["key"]: r["name"] for r in rows}
     indian_co = {r["key"]: (r["country"] or "").lower() == "india" for r in rows}
     # India only, decided before scoring: roles abroad are never shown, so they are never scored either
+    # fresher / intern roles from the last 2 months only: senior roles, roles asking 1+ years and old postings are
+    # never shown (matching.fresher_level / matching.recent)
     ops = [o for o in _all_openings(con) if o["company_key"] in indian_co
-           and in_india(o.get("location"), strict=not indian_co[o["company_key"]])]
+           and in_india(o.get("location"), strict=not indian_co[o["company_key"]])
+           and matching.recent(o) and matching.fresher_level(o)[0]]
     for o in ops:
         o["kind"] = o.get("kind") or ""
     sc = scores(con, ops, prof, ver)
+    # your field only: roles of an unrelated kind (sales, HR, accounts, nursing...) score 40 or less and are dropped
+    ops = [o for o in ops if in_focus(sc[o["id"]], o.get("title") or "")]
     week = (now_ist() - timedelta(days=7)).isoformat()
     by_co = {}
     for o in ops:
@@ -185,10 +221,8 @@ def directory(con):
         indian = (r["country"] or "").lower() == "india"
         # India only: roles abroad are dropped; a company of unknown country needs a role that says India
         mine = by_co.get(r["key"], [])
-        if not mine and not indian:
-            continue
-        if not mine and not (r["openings"] or 0):
-            continue
+        if not mine and not done.get(r["key"]):
+            continue  # no fresher / intern role from the last 2 months: not shown (unless you applied there)
         ms = [sc[o["id"]]["score"] for o in mine]
         size, size_why = company_size(facts.get(r["key"]), r["openings"] or 0, (v or {}).get("size") or "")
         companies.append({
@@ -196,7 +230,7 @@ def directory(con):
             "city": r["city"], "region": _region(r["city"], r["country"], r["india"]), "careers_url": r["careers_url"],
             "board": r["ats"], "source": r["origin"], "last_checked": r["last_checked"], "next_check": r["next_check"],
             "last_result": r["last_result"], "fails": r["fails"],
-            "openings": len(mine) if not indian else max(r["openings"] or 0, len(mine)), "stored": len(mine),
+            "openings": len(mine), "stored": len(mine),
             "matches": sum(1 for s in ms if s >= 60), "strong": sum(1 for s in ms if s >= 75), "best": max(ms) if ms else 0,
             "new_week": sum(1 for o in mine if (o.get("first_seen") or "") >= week),
             "verified": v["verdict"] if v else "", "verify_reason": v["reason"] if v else "",
@@ -208,7 +242,7 @@ def directory(con):
         for o in mine:
             m = sc[o["id"]]
             out_ops.append({  # compact: the full breakdown loads when a role is opened (/api/openings/{id})
-                "id": o["id"], "company_key": r["key"], "title": o["title"], "location": o["location"], "url": o["url"],
+                "id": o["id"], "company_key": r["key"], "title": clean_title(o["title"]), "location": o["location"], "url": o["url"],
                 "department": o.get("department") or "", "work_mode": o.get("work_mode") or "", "kind": o.get("kind") or "",
                 "posted_at": (o.get("posted_at") or "")[:10], "first_seen": (o.get("first_seen") or "")[:16],
                 "last_seen": (o.get("last_seen") or "")[:16], "score": m["score"], "band": m["band"],

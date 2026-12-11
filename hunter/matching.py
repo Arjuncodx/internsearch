@@ -110,6 +110,41 @@ EXP_RX = re.compile(r"(\d+)\s*(?:\+|plus)?\s*(?:-|–|to)?\s*(\d+)?\s*\+?\s*(?:y
 FRESHER_RX = re.compile(r"\bfreshers?\b|\bnew grad|\b(?:recent|fresh)\s+graduates?\b|\bentry[- ]level\b|\b0\s*(?:-|–|to)\s*\d+\s*(?:years?|yrs?)|\bno (?:prior )?experience", re.I)
 
 
+JUNIOR_TITLE = re.compile(r"\b(?:intern(?:ship)?s?|trainee|apprentice(?:ship)?|freshers?|graduates?|grad|entry[- ]level|junior|jr\.?|"
+                          r"campus|students?|early[- ]career|new[- ]grad|associate|(?:sde|swe|engineer|developer|analyst)[- ]?(?:i|1))\b", re.I)
+MAX_AGE_DAYS = 60   # roles older than this (posted, else first seen) are never shown
+
+
+def fresher_level(job):
+    """(True, why) when a role is for a fresher / intern: the title says so (intern, trainee, graduate, junior,
+    associate, SDE 1...), or the text says freshers / 0-1 years / no experience. Senior titles and roles asking
+    1+ years (2+ for an internship-titled role) are not. A plain title with no such words is not either."""
+    title = job.get("title") or ""
+    text = f"{title}\n{job.get('description') or ''}"
+    if SENIOR_RX.search(title) or not filtering.level_ok(title)[0]:
+        return False, "senior title"
+    n = years_asked(text)
+    if JUNIOR_TITLE.search(title):
+        if n is not None and n >= 2 and not re.search(r"\bintern", title, re.I):
+            return False, f"asks {n}+ years"
+        return True, "fresher / intern title"
+    if n is not None and n >= 1:
+        return False, f"asks {n}+ years"
+    if FRESHER_RX.search(text):
+        return True, "open to freshers"
+    return False, "doesn't say it takes freshers"
+
+
+def recent(job, days=MAX_AGE_DAYS):
+    """Posted (else first seen) within `days`."""
+    from datetime import datetime
+    w = (job.get("posted_at") or job.get("first_seen") or "")[:10]
+    try:
+        return (datetime.now() - datetime.fromisoformat(w)).days <= days
+    except ValueError:
+        return False
+
+
 def years_asked(text):
     """Smallest 'N years' asked for (company history like '40 years' ignored); None if not stated."""
     ns = []

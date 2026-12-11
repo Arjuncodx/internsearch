@@ -122,3 +122,28 @@ def test_applied_company_moves_to_applied_list():
     assert len(done["greenhouse:acme"]["roles"]) == 2
     applied.undo(con, "greenhouse:acme")
     assert "greenhouse:acme" not in applied.by_company(con)
+
+
+def test_fresher_level_strict():
+    from hunter import matching as m
+    ok = lambda t, d="": m.fresher_level({"title": t, "description": d})[0]
+    assert ok("Machine Learning Intern") and ok("Graduate Engineer Trainee") and ok("Junior AI Engineer")
+    assert ok("Software Engineer", "Freshers welcome") and ok("Software Engineer", "0-1 years experience")
+    assert not ok("Senior Data Scientist") and not ok("Software Engineer", "3+ years")
+    assert not ok("Data Analyst")  # says nothing about freshers: not shown
+
+
+def test_recent_two_months():
+    from datetime import datetime, timedelta
+    from hunter import matching as m
+    d = lambda n: (datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d")
+    assert m.recent({"posted_at": d(10)}) and m.recent({"first_seen": d(59)})
+    assert not m.recent({"posted_at": d(90)}) and not m.recent({})
+
+
+def test_in_focus_your_field_only():
+    from hunter import intel
+    m = {"score": 70, "parts": {"role": [25, ""]}}
+    assert intel.in_focus(m, "AI/ML Trainee")
+    assert not intel.in_focus(m, "Lab Technician") and not intel.in_focus(m, "Mechanical Engineering Intern")
+    assert intel.clean_title("Intern - Fullstack &amp; AI") == "Intern - Fullstack & AI"

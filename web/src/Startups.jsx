@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bars, Funnel, Modal, scoreTone, when } from "./ui.jsx";
 import { ArrowUpRight, Bookmark, Check, Copy, ExternalLink, Link2, Mail, MapPin, MessageCircle, Search, X } from "lucide-react";
 
 // ================================================================ Startups
@@ -65,14 +66,13 @@ function Detail({ s, focus, prof, P, onState, onClose, toast }) {
     <div className="fade">
       <div className="flex items-start gap-3">
         <Mark name={s.name} size="h-12 w-12 text-[15px]" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 pr-8">
           <h2 className="text-[20px] font-semibold leading-tight text-slate-900">{s.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-500">
             <a href={s.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-slate-900">{host(s.website)} <ExternalLink className="h-3 w-3" /></a>
             {s.linkedin && <a href={s.linkedin} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-slate-900"><Link2 className="h-3.5 w-3.5" /> LinkedIn</a>}
           </div>
         </div>
-        {onClose && <button onClick={onClose} className="hdr-icon lg:hidden"><X className="h-4 w-4" /></button>}
       </div>
 
       <div className="mt-4 flex items-start gap-2 text-[13.5px] text-slate-600">
@@ -126,19 +126,22 @@ function Detail({ s, focus, prof, P, onState, onClose, toast }) {
         {s.user_at && <p className="mt-1.5 text-[12px] text-slate-400">{STATE_LABEL[s.user_state]} on {new Date(s.user_at).toLocaleDateString([], { day: "numeric", month: "short" })}</p>}
       </section>
 
-      {/* roles */}
+      {/* roles: yours first (by match, then newest), the rest folded */}
       <section className="mt-6">
-        <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Open roles {s.roles_count ? `(${s.roles_count})` : ""}</h3>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Open roles {s.roles_count ? `(${s.roles_count})` : ""}</h3>
+          {s.roles_count > 0 && <span className="text-[12px] text-slate-500"><b className="text-emerald-700">{s.roles_good}</b> match you 60%+</span>}
+        </div>
         {s.roles.length ? (
-          <div className="overflow-hidden rounded-xl border border-slate-200">
-            {s.roles.map((r) => (
-              <a key={r.id} href={r.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50">
-                <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium text-slate-800">{r.title}</div><div className="truncate text-[12px] text-slate-500">{r.location || "Location not given"}</div></div>
-                <span className={`rounded-md px-1.5 py-0.5 text-[12px] font-semibold tabular-nums ${r.score >= 75 ? "bg-emerald-50 text-emerald-700" : r.score >= 60 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>{r.score}%</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-400" />
-              </a>
-            ))}
-          </div>
+          <>
+            <RoleTable roles={s.roles.filter((r) => r.score >= 60)} empty="None of their open roles fit your resume well. The others are below." />
+            {s.roles.some((r) => r.score < 60) && (
+              <details className="mt-2">
+                <summary className="btn-link cursor-pointer list-none text-[13px]">Other roles at {s.name} ({s.roles.filter((r) => r.score < 60).length})</summary>
+                <div className="mt-2"><RoleTable roles={s.roles.filter((r) => r.score < 60)} /></div>
+              </details>
+            )}
+          </>
         ) : <p className="text-[13.5px] text-slate-500">{s.careers_url ? "No roles read from their careers page yet. It is checked again within a day." : "No careers page found. Email them directly."}{s.fresher_signal ? " Their careers page mentions interns or freshers." : ""}</p>}
       </section>
 
@@ -165,8 +168,60 @@ function Detail({ s, focus, prof, P, onState, onClose, toast }) {
   );
 }
 
+// ---------------------------------------------------------------- roles table (match, title, place, posted)
+function RoleTable({ roles, empty }) {
+  if (!roles.length) return <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-[13px] text-slate-500">{empty}</p>;
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200">
+      {roles.map((r) => (
+        <a key={r.id} href={r.url} target="_blank" rel="noreferrer" className="group flex items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50">
+          <span className={`w-12 shrink-0 rounded-md py-1 text-center text-[12.5px] font-semibold tabular-nums ring-1 ring-inset ${scoreTone(r.score)}`}>{r.score}%</span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-medium text-slate-800 group-hover:text-slate-950">{r.title}</div>
+            <div className="truncate text-[12px] text-slate-500">
+              {r.location || "Location not given"}{r.kind === "internship" ? " · Internship" : ""}
+              {" · "}{r.posted_at ? `posted ${when(r.posted_at)}` : `seen ${when(r.first_seen)}`}
+            </div>
+          </div>
+          <span className="hidden shrink-0 items-center gap-1 text-[12.5px] font-medium text-slate-500 group-hover:text-slate-900 sm:inline-flex">Apply <ArrowUpRight className="h-3.5 w-3.5" /></span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- one startup card
+function Card({ s, onOpen }) {
+  const best = s.roles[0];
+  return (
+    <button onClick={onOpen} className="group flex h-full flex-col rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:-translate-y-px hover:border-slate-300 hover:shadow-md">
+      <div className="flex items-start gap-3">
+        <Mark name={s.name} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[15px] font-semibold text-slate-900">{s.name}</span>
+            {s.user_state && <span className="shrink-0 rounded bg-slate-900 px-1.5 py-px text-[10.5px] font-medium text-white">{STATE_LABEL[s.user_state]}</span>}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1 text-[12.5px] text-slate-500"><MapPin className="h-3 w-3 shrink-0" /><span className="truncate">{[s.city || s.district, s.state].filter(Boolean).join(", ") || "Location not on their site"}</span></div>
+        </div>
+      </div>
+      <p className="mt-2.5 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-600">{s.about || host(s.website)}</p>
+      <div className="mt-2.5 flex flex-wrap gap-1">
+        {tags(s).map((t) => <span key={t} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11.5px] text-slate-600">{t}</span>)}
+        {s.fresher_signal ? <span className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[11.5px] text-sky-700">Interns / freshers</span> : null}
+      </div>
+      <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-[12px]">
+        <div><div className={`font-semibold tabular-nums ${s.roles_count ? "text-slate-900" : "text-slate-300"}`}>{s.roles_count || "—"}</div><div className="text-slate-500">open roles</div></div>
+        <div><div className={`font-semibold tabular-nums ${s.roles_good ? "text-emerald-700" : "text-slate-300"}`}>{s.roles_good || "—"}</div><div className="text-slate-500">for you</div></div>
+        <div><div className={`font-semibold ${s.emails.length ? "text-slate-900" : "text-slate-300"}`}>{s.emails.length ? (s.emails[0].kind === "careers" ? "HR" : "Yes") : "—"}</div><div className="text-slate-500">email</div></div>
+      </div>
+      {best && best.score >= 60 && <div className="mt-2.5 truncate rounded-lg bg-emerald-50/70 px-2.5 py-1.5 text-[12px] text-emerald-800"><b className="tabular-nums">{best.score}%</b> · {best.title}</div>}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- the page
-const EMPTY = { q: "", state: "south", district: "", email: false, hiring: false, fresher: false, open: false, sort: "best" };
+const EMPTY = { q: "", state: "south", district: "", email: false, hiring: false, fresher: false, open: false, all: false, sort: "best" };
 
 export default function Startups({ api, isStatic, toast, P }) {
   const [d, setD] = useState(null);
@@ -174,65 +229,93 @@ export default function Startups({ api, isStatic, toast, P }) {
   const [focus, setFocus] = useState(() => sessionStorage.getItem("is_st_focus") || "ai");
   const [f, setF] = useState(() => { try { return { ...EMPTY, ...JSON.parse(sessionStorage.getItem("is_st_f") || "{}") }; } catch { return EMPTY; } });
   const [sel, setSel] = useState(null);
-  const [show, setShow] = useState(40);
+  const [show, setShow] = useState(36);
   useEffect(() => { api.get("/api/startups").then(setD).catch(() => setD({ startups: [], counts: {} })); api.get("/api/candidate").then(setProf).catch(() => {}); }, [api]);
-  useEffect(() => { sessionStorage.setItem("is_st_focus", focus); sessionStorage.setItem("is_st_f", JSON.stringify(f)); setShow(40); }, [focus, f]);
+  useEffect(() => { sessionStorage.setItem("is_st_focus", focus); sessionStorage.setItem("is_st_f", JSON.stringify(f)); setShow(36); }, [focus, f]);
+  const close = useCallback(() => setSel(null), []);
 
   const all = d?.startups || [];
+  const real = f.all ? all : all.filter((s) => s.genuine);
   const inState = (s) => f.state === "all" || (f.state === "south" ? STATES.includes(s.state) : s.state === f.state);
-  const base = all.filter((s) => FOCUS[focus].test(s));
-  const stateCounts = useMemo(() => { const c = {}; base.forEach((s) => { c[s.state || ""] = (c[s.state || ""] || 0) + 1; }); return c; }, [d, focus]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const base = real.filter((s) => FOCUS[focus].test(s));
+  const stateCounts = useMemo(() => { const c = {}; base.forEach((s) => { c[s.state || ""] = (c[s.state || ""] || 0) + 1; }); return c; }, [d, focus, f.all]);  // eslint-disable-line react-hooks/exhaustive-deps
   const districts = useMemo(() => {
     const c = {};
     base.filter(inState).forEach((s) => { if (s.district) c[s.district] = (c[s.district] || 0) + 1; });
     return Object.entries(c).sort((a, b) => b[1] - a[1]);
-  }, [d, focus, f.state]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, focus, f.state, f.all]);  // eslint-disable-line react-hooks/exhaustive-deps
   const list = base.filter((s) => inState(s) && (!f.district || s.district === f.district)
-    && (!f.q || `${s.name} ${s.about} ${s.city} ${s.district} ${s.roles.map((r) => r.title).join(" ")}`.toLowerCase().includes(f.q.toLowerCase()))
-    && (!f.email || s.emails.length) && (!f.hiring || s.roles_count || s.hiring_signal) && (!f.fresher || s.fresher_signal)
+    && (!f.q || `${s.name} ${s.about} ${s.city} ${s.district} ${s.tags || ""} ${s.roles.map((r) => r.title).join(" ")}`.toLowerCase().includes(f.q.toLowerCase()))
+    && (!f.email || s.emails.length) && (!f.hiring || s.roles_count) && (!f.fresher || s.fresher_signal)
     && (!f.open || !["emailed", "applied", "replied", "skip"].includes(s.user_state)) && s.user_state !== (f.open ? "skip" : "__"))
     .sort({ best: (a, b) => bet(b, focus) - bet(a, focus), reach: (a, b) => b.reach - a.reach, fit: (a, b) => FOCUS[focus].score(b) - FOCUS[focus].score(a),
-      roles: (a, b) => b.roles_count - a.roles_count, name: (a, b) => a.name.localeCompare(b.name) }[f.sort]);
-  const cur = list.find((s) => s.key === sel) || (sel ? all.find((s) => s.key === sel) : null) || list[0];
+      roles: (a, b) => b.roles_good - a.roles_good || b.roles_count - a.roles_count, name: (a, b) => a.name.localeCompare(b.name) }[f.sort]);
+  const cur = sel ? all.find((s) => s.key === sel) : null;
   const setState = (s, st) => {
     setD({ ...d, startups: d.startups.map((x) => (x.key === s.key ? { ...x, user_state: st, user_at: st ? new Date().toISOString() : "" } : x)) });
     if (!isStatic) api.post(`/api/startups/${encodeURIComponent(s.key)}/state`, { state: st }).catch(() => toast && toast("Couldn't save. Is the app running?"));
   };
   const reading = d?.counts?.new || 0;
   const contacted = all.filter((s) => ["emailed", "applied", "replied"].includes(s.user_state)).length;
-  const chip = (k, l) => <button onClick={() => setF({ ...f, [k]: !f[k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${f[k] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"}`}>{f[k] && <Check className="h-3.5 w-3.5" />}{l}</button>;
+  const chip = (k, l, n) => <button onClick={() => setF({ ...f, [k]: !f[k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${f[k] ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"}`}>{f[k] && <Check className="h-3.5 w-3.5" />}{l}{n != null && <span className={f[k] ? "text-slate-300" : "text-slate-400"}>{n}</span>}</button>;
+
+  // charts: where (state, then district inside one state) and what they do; a click filters
+  const placeBars = f.state === "south" || f.state === "all"
+    ? Object.entries(stateCounts).filter(([k]) => k && (f.state === "all" || STATES.includes(k))).sort((a, b) => (b[0] === "Tamil Nadu") - (a[0] === "Tamil Nadu") || b[1] - a[1])
+      .map(([k, n]) => ({ k, label: k, n, tone: k === "Tamil Nadu" ? "bg-emerald-600" : undefined }))
+    : districts.map(([k, n]) => ({ k, label: k, n }));
+  const pickPlace = (k) => (f.state === "south" || f.state === "all" ? setF({ ...f, state: k || "south", district: "" }) : setF({ ...f, district: k }));
+  const inPlace = real.filter(inState);
+  const focusBars = Object.entries(FOCUS).filter(([k]) => k !== "best").map(([k, v]) => ({ k, label: v.label, n: inPlace.filter(v.test).length }));
+  const steps = [
+    { label: "Startups with hiring signs", n: base.filter(inState).length },
+    { label: "…with an email to write to", n: base.filter(inState).filter((s) => s.emails.length).length, onClick: () => setF({ ...f, email: !f.email }) },
+    { label: "…with open roles read", n: base.filter(inState).filter((s) => s.roles_count).length, tone: "bg-slate-500", onClick: () => setF({ ...f, hiring: !f.hiring }) },
+    { label: "…with a role matching you 60%+", n: base.filter(inState).filter((s) => s.roles_good).length, tone: "bg-emerald-600", onClick: () => setF({ ...f, sort: "roles" }) },
+  ];
 
   return (
     <div className="mx-auto max-w-[1240px]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">Startups</h1>
-          <p className="mt-1 text-[14px] text-slate-500">Indian startups whose own websites were read: what they do, where, who to email, and what's open.</p>
+          <p className="mt-1 max-w-2xl text-[14px] text-slate-500">Indian startups whose own websites were read: what they do, where, who to email and what's open. Only ones with real hiring signs are shown: open roles, a careers page or a careers inbox.</p>
         </div>
         {d && (
           <div className="flex gap-6 text-right">
-            {[[all.length, "startups"], [all.filter((s) => s.emails.length).length, "with an email"], [all.filter((s) => s.roles_count).length, "hiring now"], [contacted, "contacted"]].map(([n, l]) => (
+            {[[real.length, f.all ? "startups" : "hiring signs"], [all.length, "read in all"], [all.reduce((n, s) => n + s.roles_good, 0), "roles for you"], [contacted, "contacted"]].map(([n, l]) => (
               <div key={l}><div className="text-[20px] font-semibold tabular-nums text-slate-900">{n.toLocaleString("en-IN")}</div><div className="text-[12px] text-slate-500">{l}</div></div>
             ))}
           </div>
         )}
       </div>
-      {reading > 0 && <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-[13px] text-sky-800">Still reading {reading.toLocaleString("en-IN")} more startup websites. Reload this page later for more.</p>}
+      {reading > 0 && <p className="mt-3 flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-[13px] text-sky-800"><span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />Reading {reading.toLocaleString("en-IN")} more startup websites now. Reload later for more.</p>}
 
       {/* focus */}
       <div className="no-bar mt-6 flex gap-1 overflow-x-auto border-b border-slate-200">
         {Object.entries(FOCUS).map(([k, v]) => (
-          <button key={k} onClick={() => { setFocus(k); setSel(null); }} className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 text-[14px] font-medium transition ${focus === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
-            {v.label}<span className="ml-1.5 tabular-nums text-slate-400">{all.filter(v.test).length}</span>
+          <button key={k} onClick={() => setFocus(k)} className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 text-[14px] font-medium transition ${focus === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+            {v.label}<span className="ml-1.5 tabular-nums text-slate-400">{real.filter(v.test).length}</span>
           </button>
         ))}
       </div>
 
+      {/* charts */}
+      {d && (
+        <div className="mt-5 grid gap-3 md:grid-cols-3">
+          <Bars title={f.state === "south" || f.state === "all" ? "Where (click a state)" : `Districts in ${f.state}`} items={placeBars}
+            active={f.state === "south" || f.state === "all" ? "" : f.district} onPick={pickPlace} max={7}
+            note={f.state !== "south" && f.state !== "all" ? <button className="underline" onClick={() => setF({ ...f, state: "south", district: "" })}>Back to all South India</button> : null} />
+          <Bars title="What they work on (click to switch)" items={focusBars} active={focus === "best" ? "" : focus} onPick={(k) => setFocus(k || "best")} />
+          <Funnel steps={steps} />
+        </div>
+      )}
+
       {/* filters */}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search startups, cities, roles" className="input !pl-9" />
+          <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search name, city, role, technology" className="input !pl-9" />
         </div>
         <select value={f.state} onChange={(e) => setF({ ...f, state: e.target.value, district: "" })} className="input !w-auto cursor-pointer max-sm:!w-full">
           <option value="south">South India ({STATES.reduce((n, s) => n + (stateCounts[s] || 0), 0)})</option>
@@ -245,63 +328,30 @@ export default function Startups({ api, isStatic, toast, P }) {
           {districts.map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
         </select>
         <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })} className="input !w-auto cursor-pointer max-sm:!w-full">
-          <option value="best">Best bets</option><option value="reach">Chance to hear back</option><option value="fit">Closest to {FOCUS[focus].label}</option>
-          <option value="roles">Most open roles</option><option value="name">A–Z</option>
+          <option value="best">Best bets</option><option value="roles">Most roles for me</option><option value="reach">Chance to hear back</option>
+          <option value="fit">Closest to {FOCUS[focus].label}</option><option value="name">A–Z</option>
         </select>
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {chip("email", "Has an email")}{chip("hiring", "Hiring now")}{chip("fresher", "Takes interns / freshers")}{chip("open", "Not contacted yet")}
+        {chip("hiring", "Has open roles")}{chip("email", "Has an email")}{chip("fresher", "Takes interns / freshers")}{chip("open", "Not contacted yet")}
+        {chip("all", "Show all, even without hiring signs")}
         {JSON.stringify(f) !== JSON.stringify(EMPTY) && <button onClick={() => setF(EMPTY)} className="btn-link ml-1 text-[13px]">Clear</button>}
         <span className="ml-auto text-[13px] text-slate-500">{list.length.toLocaleString("en-IN")} startups</span>
       </div>
 
-      {!d && <div className="mt-6 space-y-2">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white" />)}</div>}
-      {d && (
-        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_440px]">
-          <div className="min-w-0">
-            {list.length ? (
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                {list.slice(0, show).map((s) => (
-                  <button key={s.key} onClick={() => setSel(s.key)}
-                    className={`flex w-full items-center gap-3.5 border-b border-slate-100 px-4 py-3 text-left transition last:border-0 ${cur?.key === s.key ? "bg-slate-50 shadow-[inset_3px_0_0_#0f172a]" : "hover:bg-slate-50/70"}`}>
-                    <Mark name={s.name} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[15px] font-semibold text-slate-900">{s.name}</span>
-                        {s.user_state && <span className="shrink-0 rounded bg-slate-100 px-1.5 py-px text-[11px] text-slate-600">{STATE_LABEL[s.user_state]}</span>}
-                      </div>
-                      <div className="truncate text-[13px] text-slate-500">{s.about || host(s.website)}</div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
-                        <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{s.city || s.district || s.state || "—"}</span>
-                        {tags(s).map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-px text-slate-600">{t}</span>)}
-                      </div>
-                    </div>
-                    <div className="hidden w-[92px] shrink-0 space-y-1 text-right text-[12px] sm:block">
-                      <div className={s.emails.length ? "text-emerald-700" : "text-slate-300"}><Mail className="mr-1 inline h-3.5 w-3.5" />{s.emails.length ? (s.emails[0].kind === "careers" ? "HR email" : "email") : "no email"}</div>
-                      <div className={s.roles_count ? "font-medium text-slate-800" : "text-slate-300"}>{s.roles_count ? `${s.roles_count} role${s.roles_count > 1 ? "s" : ""}` : "no roles read"}</div>
-                    </div>
-                  </button>
-                ))}
-                {list.length > show && <button onClick={() => setShow(show + 40)} className="w-full border-t border-slate-100 py-3 text-[13.5px] font-medium text-slate-600 hover:bg-slate-50">Show more ({(list.length - show).toLocaleString("en-IN")} left)</button>}
-              </div>
-            ) : <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-[14px] text-slate-500">No startups match these filters{reading ? " yet. More are being read now." : "."}</div>}
+      {!d && <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-48 animate-pulse rounded-xl bg-white" />)}</div>}
+      {d && (list.length ? (
+        <>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {list.slice(0, show).map((s) => <Card key={s.key} s={s} onOpen={() => setSel(s.key)} />)}
           </div>
-          {cur && (
-            <>
-              <aside className="hidden lg:block">
-                <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 scroll-thin">
-                  <Detail s={cur} focus={focus} prof={prof} P={P} onState={setState} toast={toast} />
-                </div>
-              </aside>
-              {sel && (
-                <div className="fixed inset-0 z-50 overflow-y-auto bg-white p-5 lg:hidden">
-                  <Detail s={cur} focus={focus} prof={prof} P={P} onState={setState} toast={toast} onClose={() => setSel(null)} />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+          {list.length > show && <button onClick={() => setShow(show + 36)} className="btn-ghost mx-auto mt-5 flex">Show more ({(list.length - show).toLocaleString("en-IN")} left)</button>}
+        </>
+      ) : <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-[14px] text-slate-500">No startups match these filters{reading ? " yet. More are being read now." : "."}</div>)}
+
+      <Modal open={!!cur} onClose={close}>
+        {cur && <Detail s={cur} focus={focus} prof={prof} P={P} onState={setState} toast={toast} />}
+      </Modal>
     </div>
   );
 }

@@ -81,9 +81,15 @@ button{margin-top:14px;width:100%;border:0;border-radius:999px;background:#23262
 <input type="password" name="password" placeholder="Password" autofocus required><button>Sign in</button>__ERR__</form></body></html>"""
 
 
+# Set by serve() when the app listens on 127.0.0.1 only: then nobody else can reach it, and WEB_PASSWORD (kept in
+# .env to encrypt the online site's data) must not lock you out of your own PC's site.
+LOCAL_ONLY = False
+
+
 @app.middleware("http")
 async def _auth(request: Request, call_next):
-    if not env("WEB_PASSWORD") or request.url.path in ("/api/login",):
+    local = LOCAL_ONLY and request.client is not None and request.client.host in ("127.0.0.1", "::1")
+    if local or not env("WEB_PASSWORD") or request.url.path in ("/api/login",):
         return await call_next(request)
     if _valid(request.cookies.get("is_session")):
         return await call_next(request)
@@ -979,6 +985,8 @@ def ui(path: str):
 
 def serve(host="127.0.0.1", port=8000):
     import uvicorn
+    global LOCAL_ONLY
+    LOCAL_ONLY = host in ("127.0.0.1", "localhost", "::1")
     con = connect()
     try:
         pipeline.hold_unapproved(con)

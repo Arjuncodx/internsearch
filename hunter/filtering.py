@@ -16,12 +16,21 @@ def listing_page(company, title):
     return bool(COUNT_LISTING.search(t) or MONTH_YEAR.search(t))
 
 
+def _term_in(term, t):
+    """A short plain word ('gis', 'iot', 'ocr', 'sde', 'vp') must be a whole word: 'gis' is not in 'registered' or
+    'logistics'. Longer or spaced terms ('data scien', ' ai ') keep matching as written."""
+    core = term.strip()
+    if core.isalpha() and len(core) <= 4:
+        return re.search(r"(?<![a-z])" + re.escape(core) + r"(?![a-z])", t) is not None
+    return term in t
+
+
 def title_ok(title):
     t = f" {title.lower()} "
     roles = CONFIG["roles"]
-    if any(x in t for x in roles["exclude"]):
+    if any(_term_in(x, t) for x in roles["exclude"]):
         return False, "senior/excluded title"
-    if not any(x in t for x in roles["include"]):
+    if not any(_term_in(x, t) for x in roles["include"]):
         return False, "role not in target list"
     return True, ""
 
@@ -194,7 +203,8 @@ def course_check(job):
     if COURSE_COMPANY.search(_REAL_LEARNING.sub(" ", company)):
         return False, "course/training/placement company"
     pay = f"{job.get('pay') or ''} {desc[-400:]}".lower()
-    if NGO.search(company) and (UNPAID.search(pay) or "unpaid" in pay or "not listed" in pay or "stipend" not in pay):
+    # only internships (a "Trust" or "Society" company hiring a salaried Software Engineer is a real job)
+    if NGO.search(company) and re.search(r"intern|trainee|volunteer|fellow", title, re.I) and (UNPAID.search(pay) or "unpaid" in pay or "not listed" in pay or "stipend" not in pay):
         return False, "NGO certificate internship (unpaid)"
     m = COURSE_STRONG.search(desc)
     if m:
@@ -364,6 +374,9 @@ def onsite_ok(work_mode_, location):
 
 
 def check(job):
+    nj = not_a_job(job.get("title"))
+    if nj:
+        return False, nj
     old, why = too_old(job.get("posted_at"), job.get("source"))
     if old:
         return False, why
@@ -396,3 +409,54 @@ def norm_key(company, title):
     t = re.sub(r"\b(remote|hybrid|onsite|on-site|work from home|wfh|full[- ]time|part[- ]time|urgent|hiring|immediate joiner|"
                r"2025|2026|2027|batch)\b", "", t)
     return re.sub(r"[^a-z0-9]", "", c) + "|" + re.sub(r"[^a-z0-9]", "", t)
+
+
+# ---------------------------------------------------------------- is this title a job at all?
+# Careers pages also link blog posts, guides, result notices and "join our talent community" forms; those must
+# never be shown as openings.
+_ARTICLE = re.compile(
+    r"\b(?:step[- ]by[- ]step|how to|tips (?:for|to|on)|best practices|webinar|case study|e-?book|blog|whitepaper|"
+    r"press release|podcast|checklist|explained|what is|a guide|the guide|ultimate guide|guide to|"
+    r"\d+ (?:reasons|things|steps|ways|tips|mistakes))\b"
+    r"|^(?:must see|notification of results|notice no|declaration of results|result of|results? for the post)"
+    r"|talent (?:community|network|pool)|not seeing what you|don'?t see (?:a|the|your)|general application|"
+    r"open application|spontaneous application|future opportunit|submit your (?:cv|resume)|drop your (?:cv|resume)", re.I)
+_JOB_WORD = re.compile(
+    r"\b(?:engineer|developer|intern|internship|analyst|manager|associate|executive|specialist|lead|scientist|designer|"
+    r"officer|consultant|trainee|architect|administrator|programmer|tester|technician|coordinator|assistant|head|"
+    r"director|researcher|fellow|apprentice|representative|writer|editor|accountant|marketer|recruiter|trainer|"
+    r"teacher|faculty|professor|nurse|operator|advisor|counsel+or|strategist|sde|swe|devops|qa)(?:s|es)?\b", re.I)
+
+
+def site_title_ok(title):
+    """A role read off a company's own website (not a job board) must name a job: 'Data Analytics', 'Fresher Jobs in
+    Pune', '6 AI Career Lessons from ...' are section headings, link lists and articles."""
+    t = title or ""
+    return bool(_JOB_WORD.search(t)) and not re.search(r"\bjobs in\b|\bago\s*$|[{}<>$]", t, re.I)
+
+
+_COURSE_TITLE = re.compile(
+    r"\b(?:certification|certificate (?:course|program)|course|courses|colleges?|universit(?:y|ies)|admissions?|exams?|"
+    r"syllabus|mock tests?|scholarships?|bootcamp|masterclass|degree program|online (?:mba|mca|degree)|top \d+)\b", re.I)
+
+
+def course_like(title):
+    """A course / college / exam page title (education portals list these under 'careers')."""
+    t = title or ""
+    return bool(_COURSE_TITLE.search(t)) and not re.search(r"\b(?:intern|engineer|developer|analyst|associate|executive|manager|teacher|faculty|professor|trainer|counsel+or)\b", t, re.I)
+
+
+def not_a_job(title):
+    """Why this 'opening' is not a job ('' when it looks like one)."""
+    t = (title or "").strip()
+    if len(t) < 3:
+        return "no title"
+    if course_like(t):
+        return "a course / college / exam page, not a job"
+    if _ARTICLE.search(t):
+        return "an article / notice / talent-pool form, not a job"
+    if t.endswith("?") and not _JOB_WORD.search(t):
+        return "a question, not a job"
+    if ":" in t and len(t.split()) >= 8 and not _JOB_WORD.search(t):
+        return "an article title, not a job"
+    return ""

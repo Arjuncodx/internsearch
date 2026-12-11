@@ -46,14 +46,20 @@ def refilter_existing(con):
     """Run today's rule filter on open jobs, so new rules also apply to jobs found before they existed.
     Rule-rejected jobs that today's rules accept (e.g. a place name added) are reopened."""
     # unpaid internships are allowed (only listings asking YOU to pay are blocked): bring back ones removed earlier
-    con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND note LIKE '%unpaid%'")
+    # (not the NGO certificate ones: those stay rejected, re-opening them each run only rejected them again)
+    con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND note LIKE '%unpaid%' "
+                "AND note NOT LIKE 'NGO certificate%'")
+    for r in con.execute("SELECT id, title FROM jobs WHERE status='rejected' AND note LIKE 'NGO certificate%'").fetchall():
+        if not re.search(r"intern|trainee|volunteer|fellow", r["title"] or "", re.I):  # a salaried job, not an NGO internship
+            con.execute("UPDATE jobs SET status='new', note='' WHERE id=?", (r["id"],))
     bad = bad_companies(con)  # postings blocked only because their company once had an unpaid listing
     for r in con.execute("SELECT id, company FROM jobs WHERE status='rejected' AND note LIKE 'same company:%'").fetchall():
         if _co(r["company"]) not in bad:
             con.execute("UPDATE jobs SET status='new', note='' WHERE id=?", (r["id"],))
     # careers-page openings rejected as old under the short limit: still listed by the company, so look again
+    careers_limit = f"older than {(CONFIG.get('freshness') or {}).get('careers_max_age_days', 120)} days"
     con.execute("UPDATE jobs SET status='new', note='' WHERE status='rejected' AND source LIKE 'careers:%' "
-                "AND note LIKE 'older than%'")
+                "AND note LIKE 'older than%' AND note != ?", (careers_limit,))
     for r in con.execute("SELECT * FROM jobs WHERE status='rejected' AND (note LIKE 'located outside%' OR "
                          "note LIKE 'remote, but%' OR note LIKE 'on-site outside%' OR note='role not in target list' OR note LIKE 'needs %+ years')").fetchall():
         j = dict(r)

@@ -121,7 +121,7 @@ function RoleRow({ o, co, api, open, onToggle, act, opened, showCompany, onCompa
           <div className="min-w-0">
             {!d && !err && <div className="h-24 animate-pulse rounded-lg bg-slate-100" />}
             {err && <p className="text-[13px] text-slate-500">The full description opens on their site.</p>}
-            {d && <p className="line-clamp-[9] whitespace-pre-line text-[13.5px] leading-relaxed text-slate-600">{d.description || "No description given on their page."}</p>}
+            {d && <p className="line-clamp-[9] whitespace-pre-line text-[13.5px] leading-relaxed text-slate-600">{d.description || "The full description is on their site (Apply opens it)."}</p>}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button onClick={() => act.apply({ id: o.id, url: o.url, title: o.title, company: co?.name })} className="btn-dark">Apply on their site <ArrowUpRight className="h-4 w-4" /></button>
               {opened && act.applied && <button onClick={() => act.applied(o)} className="btn-ghost"><Check className="h-4 w-4" /> I applied</button>}

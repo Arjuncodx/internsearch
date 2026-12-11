@@ -9,6 +9,8 @@ If the page can't be read, nothing changes: the openings keep their old last_see
 "not verified since <date>" instead of pretending they are live."""
 import re
 
+from datetime import timedelta
+
 from .common import now_ist
 
 SCHEMA = """
@@ -34,6 +36,37 @@ def _mode(j):
     return "hybrid" if "hybrid" in loc else "onsite"
 
 
+DESC_MAX = 3000      # characters of a description kept (the skills and requirements come early)
+CLOSED_DAYS = 30     # closed openings are forgotten after this
+
+
+def _keep_desc(j):
+    """Only roles that could be yours keep their description (title in your roles, in India): the full text of
+    every opening at every company made the saved data too big for GitHub (over 100 MB)."""
+    from . import filtering, intel
+    return bool(filtering.title_ok(j.get("title") or "")[0]) and intel.in_india(j.get("location") or "")
+
+
+def prune(con):
+    """Keep the database small: drop long-closed openings, keep descriptions only where they matter
+    (your kind of role, in India, matching 40%+), and forget match results of openings that are gone."""
+    setup(con)
+    cut = (now_ist() - timedelta(days=CLOSED_DAYS)).isoformat()
+    gone = con.execute("DELETE FROM openings WHERE closed_at!='' AND closed_at<?", (cut,)).rowcount
+    con.execute("UPDATE openings SET description=substr(description, 1, ?) WHERE length(description)>?", (DESC_MAX, DESC_MAX))
+    has_match = con.execute("SELECT 1 FROM sqlite_master WHERE name='match_cache'").fetchone()
+    low = {r[0] for r in con.execute("SELECT id FROM match_cache WHERE score<40")} if has_match else set()
+    blank = [r["id"] for r in con.execute("SELECT id, title, location FROM openings WHERE description!=''")
+             if r["id"] in low or not _keep_desc(dict(r))]
+    for i in range(0, len(blank), 500):
+        part = blank[i:i + 500]
+        con.execute(f"UPDATE openings SET description='' WHERE id IN ({','.join('?' * len(part))})", part)
+    if has_match:
+        con.execute("DELETE FROM match_cache WHERE id NOT IN (SELECT id FROM openings) AND id NOT IN (SELECT id FROM jobs)")
+    con.commit()
+    return {"closed_removed": gone, "descriptions_cleared": len(blank)}
+
+
 def record(con, company_key, company, jobs, unchanged=False):
     """Store one company's current openings. Returns (new, closed)."""
     setup(con)
@@ -50,9 +83,10 @@ def record(con, company_key, company, jobs, unchanged=False):
         if not jid or jid in seen:
             continue
         seen.add(jid)
-        desc = (j.get("description") or "")[:6000]
+        full = j.get("description") or ""
+        desc = full[:DESC_MAX] if _keep_desc(j) else ""
         row = (j.get("company") or company, j.get("title") or "", j.get("location") or "", j.get("url") or "",
-               j.get("department") or "", desc, _mode(j), job_kind(j.get("title") or "", desc), j.get("posted_at") or "")
+               j.get("department") or "", desc, _mode(j), job_kind(j.get("title") or "", full), j.get("posted_at") or "")
         o = old.get(jid)
         if o is None:
             # the same opening already stored under another company record (one board listed twice): it keeps

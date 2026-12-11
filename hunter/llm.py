@@ -248,7 +248,7 @@ def _fake(prompt):
         comp = re.search(r"COMPANY: (.*)", prompt).group(1)
         role = re.search(r"ROLE: (.*)", prompt).group(1)
         return {"angle": "Built a multilingual RAG platform that won 1st place in a campus product challenge.",
-                "email_subject": f"Application for {role} - Arjun A",
+                "subject_hook": "Built District IQ, 1st Place FarmwiseAI",
                 "email_body": (f"Hi Hiring Team,\n\nI'm applying for the {role} role at {comp}. I'm an M.Sc. Data Science "
                                "student at Thiagarajar College of Engineering, Madurai, graduating in 2027.\n\nThe role asks for "
                                "work with LLMs and Python. I built District IQ, a multilingual RAG search platform with a "

@@ -120,6 +120,33 @@ def _strip_signoff(body):
     return body.rstrip()
 
 
+_WHERE = {"internshala": "Internshala", "unstop": "Unstop", "linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed",
+          "wellfound": "Wellfound", "glassdoor": "Glassdoor", "cutshort": "Cutshort", "instahyre": "Instahyre",
+          "hn": "Hacker News", "yc": "Y Combinator's job board"}
+
+
+def seen_on(job):
+    """Where the posting was found, in words ('your careers page', 'Internshala'), so the email never says the
+    wrong place."""
+    src = (job.get("source") or "").lower()
+    url = (job.get("url") or "").lower()
+    for k, v in _WHERE.items():
+        if k in src or f"{k}." in url:
+            return v
+    if src.startswith("careers") or src.startswith("ats") or any(b in url for b in ("greenhouse", "lever.co", "ashbyhq",
+                                                                                      "keka.com", "zohorecruit", "freshteam")):
+        return "your careers page"
+    return "your job posting"
+
+
+def _tidy(text):
+    """Plain typed text: ordinary hyphens and spaces, not the look-alike characters models produce."""
+    for a, b in (("‑", "-"), ("‐", "-"), (" ", " "), (" ", " "), ("‘", "'"), ("’", "'"),
+                 ("“", '"'), ("”", '"'), ("•", "-"), ("…", "...")):
+        text = text.replace(a, b)
+    return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
 def build(job, feedback=""):
     extra = answers()
     extra_txt = "\n".join(f"- {k}: {v}" for k, v in extra.items()) or "(none)"
@@ -148,17 +175,30 @@ DESCRIPTION:
 
 Return JSON with exactly these keys:
 "angle": one line, the single strongest reason he fits this job,
-"email_subject": short and specific, like a person writes it: "Application for <exact role title> - {MASTER['name']}"
-   (add "| M.Sc. Data Science" only if it fits). If the posting says what to put in the subject, follow it exactly.
-"email_body": 90-140 words. Plain, polite, direct. Start "Hi <first name if the posting names the recruiter, else 'Hiring Team'>,".
-   Paragraph 1: which role, where he saw it, who he is (M.Sc. Data Science student at TCE, graduating 2027).
-   Paragraph 2: the ONE or TWO requirements of this job that match him best and the matching proof
-   (default proof: {lead['title'].split(':')[0]}, {lead.get('note','')}; or his ML internship at {MASTER['experience'][0]['company']} if closer).
-   Paragraph 3: resume is attached, and one short ask (a call or the next step). No sign-off (it is added automatically).
-   No buzzwords, no em dashes, no flattery, no "I hope this finds you well", no "passionate", no markdown, no brackets,
-   no placeholders. It must read like a person typed it.
-   Never use these words or phrases (the text is rejected if it has any): {", ".join(repr(b) for b in BANNED if b.isascii() and len(b) > 2)}.
-"cover_note": 60-100 words for a portal's 'why should we hire you' box, same rules,
+"subject_hook": 2-6 words naming ONE project or award of his that fits this job best, from CANDIDATE only: a noun
+   phrase, never a job title, never adjectives (good: "District IQ, 1st Place FarmwiseAI", "RAG Chat Assistant Builder",
+   "ML Intern, OCR + RAG"). The subject is built from it.
+"email_body": 100-150 words. A recruiter skims 200 of these a day: make this one easy and interesting to read.
+   Start "Hi <first name if the posting names the recruiter, else 'Hiring Team'>,". Then, in this order:
+   1. HOOK (1-2 sentences, at most 35 words): the role (seen on {seen_on(job)}) and the single most relevant thing he has
+      actually built or won, so the reader sees the fit in the first line. Not "I am applying for", not "I am a student",
+      not "your need for X aligns with".
+   2. YOU NEED / I HAVE (2 or 3 lines, each starting with "- "): every line is two sides joined by a colon: on the
+      left, in 2-5 words, a requirement written in THIS posting; on the right, his matching proof: what he built or did,
+      with what tool, and the result if CANDIDATE gives one (like "1st place"). Example shape:
+      "- Python backend APIs: built the FastAPI backend of District IQ, which won 1st place at the FarmwiseAI challenge"
+      Use his own projects / internship ({lead['title'].split(':')[0]}, {lead.get('note','')};
+      ML internship at {MASTER['experience'][0]['company']}). Concrete nouns, no adjectives about himself,
+      each fact used once.
+   3. WHO (1 sentence): M.Sc. Data Science student at Thiagarajar College of Engineering, graduating 2027;
+      add his start date only if EXTRA FACTS give it, and expected stipend / salary ONLY if the posting asks for it.
+   4. ASK (1 sentence): resume attached, and one easy next step (a 15-minute call, or the assignment / next round).
+   Warm, confident, specific to {job['company']}; a person typing, not a template. Short paragraphs, blank line between.
+   No sign-off (added automatically). No buzzwords, no em dashes, no flattery, no markdown (* or #), no brackets, no
+   placeholders. Never use these words or phrases (the text is rejected if it has any):
+   {", ".join(repr(b) for b in BANNED if b.isascii() and len(b) > 2)}.
+"cover_note": 60-100 words for a portal's 'why should we hire you' box: the hook and the 2 best proofs as flowing
+   sentences (no "- " lines), same rules,
 "interview_prep": 5 items [{{"q": likely interview question for THIS job, "a": 2-4 line answer using ONLY candidate facts}}],
 "gaps": skills/tools the job asks for that the candidate does not show (short names),
 "needs_info": things the posting explicitly asks applicants to include or answer that are NOT in CANDIDATE or EXTRA FACTS
@@ -174,8 +214,9 @@ def make(job, kind="posting"):
     feedback, res, problems, email = "", {}, [], ""
     for _ in range(2):
         res = build(job, feedback)
-        email = _strip_signoff((res.get("email_body") or "").strip())
-        cover = (res.get("cover_note") or "").strip()
+        email = _tidy(_strip_signoff((res.get("email_body") or "").strip()))
+        cover = _tidy((res.get("cover_note") or "").strip())
+        res["cover_note"] = cover
         problems = [f"email: {p}" for p in _invented(email, jd) + _style_problems(email, 170)]
         problems += [f"cover: {p}" for p in _invented(cover, jd) + _style_problems(cover, 120)]
         if not email:
@@ -191,8 +232,11 @@ def make(job, kind="posting"):
         if _invented(a, jd):
             a += "  (check: may include something not in your profile)"
         interview.append({"q": qa.get("q", ""), "a": a})
-    subject = (res.get("email_subject") or f"Application for {job['title']} - {MASTER['name']}").strip()
-    subject = re.sub(r"[\[\]{}*#]", "", subject)[:140]
+    hook = re.sub(r"[\[\]{}*#|.]", "", str(res.get("subject_hook") or "")).strip()
+    if not hook or _invented(hook, jd) or _style_problems(hook, 9):
+        hook = ""
+    subject = f"{job['title']} - {MASTER['name']}" + (f" | {hook}" if hook else "")
+    subject = re.sub(r"\s+", " ", subject)[:140]
     needs = [n for n in res.get("needs_info") or [] if isinstance(n, str) and n.strip()][:6]
     return {"subject": subject, "email": f"{email}\n\n{signature()}" if email else "",
             "cover_note": (res.get("cover_note") or "").strip(), "angle": res.get("angle", ""),
